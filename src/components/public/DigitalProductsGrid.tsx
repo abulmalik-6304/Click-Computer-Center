@@ -30,7 +30,6 @@ export default function DigitalProductsGrid({ products }: { products: any[] }) {
   const [promoPaused, setPromoPaused] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
-  // Open product if ?product=ID is in URL
   useEffect(() => {
     if (typeof window === "undefined" || !products.length) return;
     const params = new URLSearchParams(window.location.search);
@@ -41,7 +40,6 @@ export default function DigitalProductsGrid({ products }: { products: any[] }) {
     }
   }, [products]);
 
-  // Auto-rotate featured/highlighted digital items
   const promoPool =
     products.filter((p) => p.featured).length > 0
       ? products.filter((p) => p.featured)
@@ -51,7 +49,7 @@ export default function DigitalProductsGrid({ products }: { products: any[] }) {
     if (promoPool.length <= 1 || promoPaused) return;
     const timer = setInterval(() => {
       setPromoIndex((prev) => (prev + 1) % promoPool.length);
-    }, 5000);
+    }, 5500);
     return () => clearInterval(timer);
   }, [promoPool.length, promoPaused]);
 
@@ -71,28 +69,36 @@ export default function DigitalProductsGrid({ products }: { products: any[] }) {
     const fullMessage = `${text}\n${shareUrl}`;
 
     if (platform === "telegram") {
-      const tgUrl = `https://t.me/share/url?url=${encodeURIComponent(
-        shareUrl
-      )}&text=${encodeURIComponent(text)}`;
-      window.open(tgUrl, "_blank", "noopener,noreferrer");
+      window.open(
+        `https://t.me/share/url?url=${encodeURIComponent(
+          shareUrl
+        )}&text=${encodeURIComponent(text)}`,
+        "_blank",
+        "noopener,noreferrer"
+      );
       return;
     }
 
     if (platform === "whatsapp") {
-      const waUrl = `https://wa.me/?text=${encodeURIComponent(fullMessage)}`;
-      window.open(waUrl, "_blank", "noopener,noreferrer");
+      window.open(
+        `https://wa.me/?text=${encodeURIComponent(fullMessage)}`,
+        "_blank",
+        "noopener,noreferrer"
+      );
       return;
     }
 
     if (platform === "facebook") {
-      const fbUrl = `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(
-        shareUrl
-      )}&quote=${encodeURIComponent(text)}`;
-      window.open(fbUrl, "_blank", "noopener,noreferrer");
+      window.open(
+        `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(
+          shareUrl
+        )}&quote=${encodeURIComponent(text)}`,
+        "_blank",
+        "noopener,noreferrer"
+      );
       return;
     }
 
-    // TikTok & Copy Link: copy caption + link so user can paste directly into TikTok or any app
     try {
       await navigator.clipboard.writeText(fullMessage);
     } catch {
@@ -113,141 +119,9 @@ export default function DigitalProductsGrid({ products }: { products: any[] }) {
   }
 
   return (
-    <>
-      {/* Auto-Rotating Digital Item Spotlight / Promo Banner */}
-      {activePromo && (
-        <div
-          onMouseEnter={() => setPromoPaused(true)}
-          onMouseLeave={() => setPromoPaused(false)}
-          className="bg-gradient-to-r from-slate-900 via-sky-950 to-slate-900 text-white rounded-2xl border border-sky-500/30 p-4 sm:p-5 shadow-lg mb-6"
-        >
-          <div className="flex flex-col md:flex-row items-center gap-4 sm:gap-6">
-            <div
-              onClick={() => setSelected(activePromo)}
-              className="w-full md:w-44 h-28 rounded-xl overflow-hidden bg-slate-800 shrink-0 cursor-pointer border border-white/10"
-            >
-              {activePromo.thumbnailImage ? (
-                <img
-                  src={formatDriveUrl(activePromo.thumbnailImage)}
-                  alt={activePromo.title}
-                  className="w-full h-full object-cover"
-                  onError={(e) =>
-                    ((e.target as HTMLImageElement).src = "/placeholder.svg")
-                  }
-                />
-              ) : (
-                <div className="w-full h-full flex items-center justify-center text-4xl">
-                  {getDigitalCategoryIcon(activePromo.category)}
-                </div>
-              )}
-            </div>
-
-            <div className="flex-1 min-w-0 text-center md:text-left">
-              <div className="inline-flex items-center gap-2 px-2.5 py-0.5 rounded-full bg-orange-500/20 border border-orange-400/40 text-orange-300 text-xs font-semibold mb-1.5">
-                <span className="w-1.5 h-1.5 rounded-full bg-orange-400 animate-ping" />
-                <span>Auto Spotlight · በራሱ የሚያስተዋውቅ</span>
-              </div>
-              <h2 className="text-lg sm:text-xl font-bold text-white truncate">
-                {activePromo.title}
-              </h2>
-              {activePromo.description && (
-                <p className="text-xs sm:text-sm text-slate-300 line-clamp-1 mt-0.5">
-                  {activePromo.description}
-                </p>
-              )}
-              <p className="text-base font-extrabold text-emerald-400 mt-1">
-                {Number(activePromo.price).toLocaleString()} ETB
-              </p>
-            </div>
-
-            <div className="flex flex-wrap items-center justify-center gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={() => setSelected(activePromo)}
-                className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white text-xs sm:text-sm font-bold shadow transition"
-              >
-                👁 {t("digital.preview")}
-              </button>
-
-              {promoPool.length > 1 && (
-                <div className="flex items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setPromoIndex(
-                        (prev) => (prev - 1 + promoPool.length) % promoPool.length
-                      )
-                    }
-                    className="px-2.5 py-2 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-bold"
-                    title="Previous item"
-                  >
-                    ‹
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setPromoIndex((prev) => (prev + 1) % promoPool.length)
-                    }
-                    className="px-2.5 py-2 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-bold"
-                    title="Next item"
-                  >
-                    ›
-                  </button>
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* Share bar for active spotlight item */}
-          <div className="mt-3.5 pt-3 border-t border-white/10 flex flex-wrap items-center justify-between gap-2 text-xs">
-            <span className="text-sky-200 font-medium">
-              📢 በሶሻል ሚዲያ አስተዋውቅ (Share):
-            </span>
-            <div className="flex flex-wrap items-center gap-1.5">
-              <button
-                type="button"
-                onClick={(e) => handleShare(e, activePromo, "telegram")}
-                className="px-2.5 py-1 rounded-lg bg-sky-500/20 hover:bg-sky-500/35 text-sky-200 font-semibold transition"
-              >
-                ✈️ Telegram
-              </button>
-              <button
-                type="button"
-                onClick={(e) => handleShare(e, activePromo, "whatsapp")}
-                className="px-2.5 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/35 text-emerald-200 font-semibold transition"
-              >
-                💬 WhatsApp
-              </button>
-              <button
-                type="button"
-                onClick={(e) => handleShare(e, activePromo, "facebook")}
-                className="px-2.5 py-1 rounded-lg bg-blue-500/20 hover:bg-blue-500/35 text-blue-200 font-semibold transition"
-              >
-                📘 Facebook
-              </button>
-              <button
-                type="button"
-                onClick={(e) => handleShare(e, activePromo, "tiktok")}
-                className="px-2.5 py-1 rounded-lg bg-pink-500/20 hover:bg-pink-500/35 text-pink-200 font-semibold transition"
-              >
-                {copiedId === `${activePromo.id}-tiktok`
-                  ? "✅ Copied for TikTok!"
-                  : "🎵 TikTok"}
-              </button>
-              <button
-                type="button"
-                onClick={(e) => handleShare(e, activePromo, "copy")}
-                className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-white font-semibold transition"
-              >
-                {copiedId === `${activePromo.id}-copy` ? "✅ Copied!" : "🔗 Copy Link"}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Original Digital Products Grid + Detail Modal */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+    <div className="space-y-8">
+      {/* Compact Digital Icons Grid */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3.5">
         {products.map((product) => (
           <div
             key={product.id}
@@ -257,95 +131,89 @@ export default function DigitalProductsGrid({ products }: { products: any[] }) {
             onKeyDown={(e) => {
               if (e.key === "Enter" || e.key === " ") setSelected(product);
             }}
-            className="bg-white rounded-2xl border border-slate-200 overflow-hidden hover:shadow-xl hover:border-emerald-300 transition group text-left flex flex-col cursor-pointer"
+            className="bg-white rounded-xl border border-slate-200 overflow-hidden hover:shadow-md hover:border-sky-400 transition group text-left flex flex-col cursor-pointer"
           >
-            {/* Full image — ሙሉ ሆኖ */}
-            <div className="relative aspect-[4/3] bg-slate-100 overflow-hidden">
+            {/* Resized Thumbnail Container */}
+            <div className="relative h-32 sm:h-36 w-full bg-slate-100 overflow-hidden flex items-center justify-center p-1.5">
               {product.thumbnailImage ? (
                 <img
                   src={formatDriveUrl(product.thumbnailImage)}
                   alt={product.title}
-                  className="w-full h-full object-cover group-hover:scale-105 transition duration-500"
-                  onError={(e) =>
-                    ((e.target as HTMLImageElement).src = "/placeholder.svg")
-                  }
+                  className="max-h-full max-w-full w-auto h-auto object-contain rounded-md group-hover:scale-105 transition duration-300"
+                  onError={(e) => {
+                    (e.target as HTMLImageElement).src = "/placeholder.svg";
+                  }}
                 />
               ) : (
-                <div className="w-full h-full flex items-center justify-center text-7xl bg-gradient-to-br from-emerald-50 to-slate-100">
+                <div className="w-full h-full flex items-center justify-center text-4xl">
                   {getDigitalCategoryIcon(product.category)}
                 </div>
               )}
+
               {product.featured && (
-                <span className="absolute top-2 left-2 px-2 py-1 bg-orange-500 text-white text-xs rounded-full font-semibold shadow">
+                <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 bg-orange-500 text-white text-[10px] rounded-full font-semibold">
                   {t("product.featured")}
                 </span>
               )}
-              <div className="absolute inset-0 bg-black/0 group-hover:bg-black/40 transition flex items-center justify-center">
-                <span className="opacity-0 group-hover:opacity-100 bg-white text-slate-900 px-3 py-1.5 rounded-lg text-xs font-semibold transition">
-                  👁 {t("digital.preview")}
-                </span>
-              </div>
             </div>
 
-            {/* Content */}
-            <div className="p-4 flex-1 flex flex-col">
-              <p className="text-xs text-slate-500 uppercase tracking-wide">
-                {getDigitalCategoryIcon(product.category)}{" "}
-                {getDigitalCategoryLabel(product.category)}
-              </p>
-              <h3 className="font-bold text-slate-900 mt-1 line-clamp-2">
-                {product.title}
-              </h3>
-              {product.description && (
-                <p className="text-sm text-slate-600 mt-2 line-clamp-2 flex-1">
-                  {product.description}
+            {/* Compact Card Content */}
+            <div className="p-2.5 flex-1 flex flex-col justify-between">
+              <div>
+                <p className="text-[10px] text-slate-400 uppercase tracking-wide truncate">
+                  {getDigitalCategoryIcon(product.category)}{" "}
+                  {getDigitalCategoryLabel(product.category)}
                 </p>
-              )}
+                <h3 className="text-xs sm:text-sm font-bold text-slate-900 mt-0.5 line-clamp-1">
+                  {product.title}
+                </h3>
+                {product.fileSize > 0 && (
+                  <p className="text-[10px] text-slate-400 mt-0.5">
+                    {formatFileSize(product.fileSize)}{" "}
+                    {product.fileType ? `· ${String(product.fileType).toUpperCase()}` : ""}
+                  </p>
+                )}
+              </div>
 
-              {product.fileSize > 0 && (
-                <p className="text-xs text-slate-400 mt-2">
-                  📎 {formatFileSize(product.fileSize)}{" "}
-                  {product.fileType?.toUpperCase()}
-                </p>
-              )}
-
-              <div className="mt-3 pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
-                <p className="text-xl font-bold text-emerald-600">
+              <div className="mt-2 pt-2 border-t border-slate-100 flex items-center justify-between gap-1">
+                <p className="text-sm font-extrabold text-emerald-600">
                   {Number(product.price).toLocaleString()}{" "}
-                  <span className="text-sm text-slate-400">ETB</span>
+                  <span className="text-[10px] font-normal text-slate-400">
+                    ETB
+                  </span>
                 </p>
 
-                {/* Quick Social Share Buttons */}
-                <div className="flex items-center gap-1">
+                {/* Share Icons */}
+                <div className="flex items-center gap-0.5">
                   <button
                     type="button"
                     onClick={(e) => handleShare(e, product, "telegram")}
-                    title="Share on Telegram"
-                    className="px-2 py-1 rounded-md bg-sky-50 hover:bg-sky-100 text-sky-700 text-xs font-semibold transition"
+                    title="Telegram"
+                    className="p-1 rounded hover:bg-sky-50 text-sky-700 text-xs transition"
                   >
                     ✈️
                   </button>
                   <button
                     type="button"
                     onClick={(e) => handleShare(e, product, "whatsapp")}
-                    title="Share on WhatsApp"
-                    className="px-2 py-1 rounded-md bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-semibold transition"
+                    title="WhatsApp"
+                    className="p-1 rounded hover:bg-emerald-50 text-emerald-700 text-xs transition"
                   >
                     💬
                   </button>
                   <button
                     type="button"
                     onClick={(e) => handleShare(e, product, "facebook")}
-                    title="Share on Facebook"
-                    className="px-2 py-1 rounded-md bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-semibold transition"
+                    title="Facebook"
+                    className="p-1 rounded hover:bg-blue-50 text-blue-700 text-xs transition"
                   >
                     📘
                   </button>
                   <button
                     type="button"
                     onClick={(e) => handleShare(e, product, "tiktok")}
-                    title="Copy for TikTok & open upload"
-                    className="px-2 py-1 rounded-md bg-pink-50 hover:bg-pink-100 text-pink-700 text-xs font-semibold transition"
+                    title="TikTok"
+                    className="p-1 rounded hover:bg-pink-50 text-pink-700 text-xs transition"
                   >
                     {copiedId === `${product.id}-tiktok` ? "✓" : "🎵"}
                   </button>
@@ -353,7 +221,7 @@ export default function DigitalProductsGrid({ products }: { products: any[] }) {
                     type="button"
                     onClick={(e) => handleShare(e, product, "copy")}
                     title="Copy Link"
-                    className="px-2 py-1 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition"
+                    className="p-1 rounded hover:bg-slate-100 text-slate-600 text-xs transition"
                   >
                     {copiedId === `${product.id}-copy` ? "✓" : "🔗"}
                   </button>
@@ -364,7 +232,133 @@ export default function DigitalProductsGrid({ products }: { products: any[] }) {
         ))}
       </div>
 
-      {/* Original Detail Modal */}
+      {/* Bottom Promo / Showcase Section (Clean title, placed below products) */}
+      {activePromo && (
+        <section
+          onMouseEnter={() => setPromoPaused(true)}
+          onMouseLeave={() => setPromoPaused(false)}
+          className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm"
+        >
+          <div className="flex items-center justify-between gap-2 pb-3 mb-3 border-b border-slate-100">
+            <h2 className="text-sm sm:text-base font-bold text-slate-800">
+              ✨ Featured Spotlight · የተመረጡ ዲጂታል ፋይሎች
+            </h2>
+            {promoPool.length > 1 && (
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setPromoIndex(
+                      (prev) => (prev - 1 + promoPool.length) % promoPool.length
+                    )
+                  }
+                  className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold"
+                  title="Previous"
+                >
+                  ‹
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setPromoIndex((prev) => (prev + 1) % promoPool.length)
+                  }
+                  className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold"
+                  title="Next"
+                >
+                  ›
+                </button>
+              </div>
+            )}
+          </div>
+
+          <div className="flex flex-col sm:flex-row items-center gap-4">
+            <div
+              onClick={() => setSelected(activePromo)}
+              className="w-full sm:w-36 h-24 rounded-xl bg-slate-100 border border-slate-200/80 flex items-center justify-center p-1.5 shrink-0 cursor-pointer overflow-hidden"
+            >
+              {activePromo.thumbnailImage ? (
+                <img
+                  src={formatDriveUrl(activePromo.thumbnailImage)}
+                  alt={activePromo.title}
+                  className="max-h-full max-w-full w-auto h-auto object-contain rounded"
+                  onError={(e) => {
+                    (e.target as HTMLImageElement).src = "/placeholder.svg";
+                  }}
+                />
+              ) : (
+                <span className="text-3xl">
+                  {getDigitalCategoryIcon(activePromo.category)}
+                </span>
+              )}
+            </div>
+
+            <div className="flex-1 min-w-0 text-center sm:text-left">
+              <p className="text-[11px] font-semibold text-sky-700 uppercase">
+                {getDigitalCategoryIcon(activePromo.category)}{" "}
+                {getDigitalCategoryLabel(activePromo.category)}
+              </p>
+              <h3 className="text-base font-bold text-slate-900 truncate mt-0.5">
+                {activePromo.title}
+              </h3>
+              {activePromo.description && (
+                <p className="text-xs text-slate-600 line-clamp-1 mt-0.5">
+                  {activePromo.description}
+                </p>
+              )}
+              <p className="text-sm font-extrabold text-emerald-600 mt-1">
+                {Number(activePromo.price).toLocaleString()} ETB
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => setSelected(activePromo)}
+                className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition"
+              >
+                👁 {t("digital.preview")}
+              </button>
+              <button
+                type="button"
+                onClick={(e) => handleShare(e, activePromo, "telegram")}
+                className="px-2.5 py-2 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-700 text-xs font-semibold transition"
+              >
+                ✈️ Telegram
+              </button>
+              <button
+                type="button"
+                onClick={(e) => handleShare(e, activePromo, "whatsapp")}
+                className="px-2.5 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-semibold transition"
+              >
+                💬 WhatsApp
+              </button>
+              <button
+                type="button"
+                onClick={(e) => handleShare(e, activePromo, "facebook")}
+                className="px-2.5 py-2 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-semibold transition"
+              >
+                📘 Facebook
+              </button>
+              <button
+                type="button"
+                onClick={(e) => handleShare(e, activePromo, "tiktok")}
+                className="px-2.5 py-2 rounded-xl bg-pink-50 hover:bg-pink-100 text-pink-700 text-xs font-semibold transition"
+              >
+                {copiedId === `${activePromo.id}-tiktok` ? "✅ Copied" : "🎵 TikTok"}
+              </button>
+              <button
+                type="button"
+                onClick={(e) => handleShare(e, activePromo, "copy")}
+                className="px-2.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition"
+              >
+                {copiedId === `${activePromo.id}-copy` ? "✅ Copied" : "🔗 Copy"}
+              </button>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* Selected Product Detail Modal Only */}
       {selected && (
         <DigitalProductDetailModal
           product={selected}
@@ -372,6 +366,6 @@ export default function DigitalProductsGrid({ products }: { products: any[] }) {
           onClose={() => setSelected(null)}
         />
       )}
-    </>
+    </div>
   );
 }
