@@ -1,11 +1,15 @@
 // src/app/layout.tsx
 import type { Metadata } from "next";
+import { Inter } from "next/font/google";
 import "./globals.css";
+import { LanguageProvider } from "@/components/public/LanguageProvider";
+
+const inter = Inter({ subsets: ["latin"] });
 
 export const metadata: Metadata = {
-  title: "Click Computer Center — Computers, Training, Repairs",
+  title: "Click Computer Center — Training, Maintenance & Sales",
   description:
-    "Ethiopia's trusted tech hub: shop computers, enroll in IT training, and get expert repair services.",
+    "Click Computer Center in Chagni: Computer sales, maintenance, training, and digital products.",
 };
 
 export default function RootLayout({
@@ -14,8 +18,10 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="en">
-      <body className="antialiased bg-slate-50 text-slate-900">{children}</body>
+    <html lang="am">
+      <body className={inter.className}>
+        <LanguageProvider>{children}</LanguageProvider>
+      </body>
     </html>
   );
 }
