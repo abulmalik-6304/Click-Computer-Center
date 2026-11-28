@@ -1,15 +1,48 @@
 // src/components/public/PublicNav.tsx
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useLanguage } from "./LanguageProvider";
 
 export default function PublicNav() {
   const pathname = usePathname();
+  const router = useRouter();
   const { lang, setLang, t } = useLanguage();
   const [open, setOpen] = useState(false);
+  const [clientUser, setClientUser] = useState<{
+    fullName: string;
+    email: string;
+  } | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/client/me", { cache: "no-store" })
+      .then((res) => res.json())
+      .then((data) => {
+        if (!active) return;
+        if (data?.authenticated && data?.customer) {
+          setClientUser(data.customer);
+        } else {
+          setClientUser(null);
+        }
+      })
+      .catch(() => {
+        if (active) setClientUser(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [pathname]);
+
+  async function handleClientLogout() {
+    await fetch("/api/client/logout", { method: "POST" });
+    setClientUser(null);
+    setOpen(false);
+    router.push("/client/login");
+    router.refresh();
+  }
 
   const NAV = [
     { href: "/", label: t("nav.home") },
@@ -95,19 +128,39 @@ export default function PublicNav() {
               </button>
             </div>
 
-            {/* Auth */}
-            <Link
-              href="/login"
-              className="hidden sm:inline-flex items-center gap-1 px-3.5 py-2 text-sm font-semibold text-sky-700 hover:bg-sky-50 rounded-lg transition"
-            >
-              {t("nav.login")}
-            </Link>
-            <Link
-              href="/signup"
-              className="hidden sm:inline-flex items-center gap-1 px-4 py-2 text-sm font-semibold text-white bg-gradient-to-r from-orange-500 to-orange-600 hover:from-orange-600 hover:to-orange-700 rounded-lg shadow-sm transition"
-            >
-              {t("nav.signup")}
-            </Link>
+            {/* Client Auth */}
+            {clientUser ? (
+              <>
+                <Link
+                  href="/client/dashboard"
+                  className="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-2 text-sm font-semibold text-sky-700 bg-sky-50 hover:bg-sky-100 rounded-lg transition"
+                >
+                  👤 {lang === "am" ? "ዳሽቦርድ" : "Dashboard"}
+                </Link>
+                <button
+                  type="button"
+                  onClick={handleClientLogout}
+                  className="hidden sm:inline-flex items-center gap-1 px-3.5 py-2 text-sm font-semibold text-white bg-gradient-to-r from-orange-500 to-orange-600 hover:from-orange-600 hover:to-orange-700 rounded-lg shadow-sm transition"
+                >
+                  {t("nav.logout")}
+                </button>
+              </>
+            ) : (
+              <>
+                <Link
+                  href="/client/login"
+                  className="hidden sm:inline-flex items-center gap-1 px-3.5 py-2 text-sm font-semibold text-sky-700 hover:bg-sky-50 rounded-lg transition"
+                >
+                  {t("nav.login")}
+                </Link>
+                <Link
+                  href="/client/signup"
+                  className="hidden sm:inline-flex items-center gap-1 px-4 py-2 text-sm font-semibold text-white bg-gradient-to-r from-orange-500 to-orange-600 hover:from-orange-600 hover:to-orange-700 rounded-lg shadow-sm transition"
+                >
+                  {t("nav.signup")}
+                </Link>
+              </>
+            )}
 
             <button
               type="button"
@@ -133,22 +186,42 @@ export default function PublicNav() {
                 {n.label}
               </Link>
             ))}
-            <div className="grid grid-cols-2 gap-2 pt-2">
-              <Link
-                href="/login"
-                onClick={() => setOpen(false)}
-                className="py-2.5 rounded-lg text-sm font-semibold text-sky-700 bg-sky-50 text-center"
-              >
-                {t("nav.login")}
-              </Link>
-              <Link
-                href="/signup"
-                onClick={() => setOpen(false)}
-                className="py-2.5 rounded-lg text-sm font-semibold text-white bg-orange-500 text-center"
-              >
-                {t("nav.signup")}
-              </Link>
-            </div>
+
+            {clientUser ? (
+              <div className="grid grid-cols-2 gap-2 pt-2">
+                <Link
+                  href="/client/dashboard"
+                  onClick={() => setOpen(false)}
+                  className="py-2.5 rounded-lg text-sm font-semibold text-sky-700 bg-sky-50 text-center"
+                >
+                  👤 {lang === "am" ? "ዳሽቦርድ" : "Dashboard"}
+                </Link>
+                <button
+                  type="button"
+                  onClick={handleClientLogout}
+                  className="py-2.5 rounded-lg text-sm font-semibold text-white bg-orange-500 text-center"
+                >
+                  {t("nav.logout")}
+                </button>
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 gap-2 pt-2">
+                <Link
+                  href="/client/login"
+                  onClick={() => setOpen(false)}
+                  className="py-2.5 rounded-lg text-sm font-semibold text-sky-700 bg-sky-50 text-center"
+                >
+                  {t("nav.login")}
+                </Link>
+                <Link
+                  href="/client/signup"
+                  onClick={() => setOpen(false)}
+                  className="py-2.5 rounded-lg text-sm font-semibold text-white bg-orange-500 text-center"
+                >
+                  {t("nav.signup")}
+                </Link>
+              </div>
+            )}
           </div>
         )}
       </div>
