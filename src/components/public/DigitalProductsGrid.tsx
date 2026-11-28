@@ -53,8 +53,10 @@ export default function DigitalProductsGrid({ products }: { products: any[] }) {
     return () => clearInterval(timer);
   }, [promoPool.length, promoPaused]);
 
-  const activePromo =
-    promoPool.length > 0 ? promoPool[promoIndex % promoPool.length] : null;
+  // Show up to 3 large spotlight items rotating together
+  const visibleSpotlightItems = promoPool.slice(0, 3).map((_, idx) => {
+    return promoPool[(promoIndex + idx) % promoPool.length];
+  });
 
   async function handleShare(
     e: React.MouseEvent,
@@ -119,7 +121,49 @@ export default function DigitalProductsGrid({ products }: { products: any[] }) {
   }
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-10">
+      <style jsx>{`
+        @keyframes emojiFloat {
+          0%,
+          100% {
+            transform: translateY(0px) rotate(0deg) scale(1);
+          }
+          50% {
+            transform: translateY(-8px) rotate(8deg) scale(1.12);
+          }
+        }
+        @keyframes emojiSpinSoft {
+          0%,
+          100% {
+            transform: scale(1) rotate(-5deg);
+          }
+          50% {
+            transform: scale(1.18) rotate(8deg);
+          }
+        }
+        @keyframes spotlightCardIn {
+          from {
+            opacity: 0.55;
+            transform: translateY(8px) scale(0.985);
+          }
+          to {
+            opacity: 1;
+            transform: translateY(0) scale(1);
+          }
+        }
+        .emoji-float {
+          display: inline-block;
+          animation: emojiFloat 3s ease-in-out infinite;
+        }
+        .emoji-pulse-rotate {
+          display: inline-block;
+          animation: emojiSpinSoft 2.6s ease-in-out infinite;
+        }
+        .spotlight-animate {
+          animation: spotlightCardIn 0.45s ease-out;
+        }
+      `}</style>
+
       {/* Compact Digital Icons Grid */}
       <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3.5">
         {products.map((product) => (
@@ -170,7 +214,9 @@ export default function DigitalProductsGrid({ products }: { products: any[] }) {
                 {product.fileSize > 0 && (
                   <p className="text-[10px] text-slate-400 mt-0.5">
                     {formatFileSize(product.fileSize)}{" "}
-                    {product.fileType ? `· ${String(product.fileType).toUpperCase()}` : ""}
+                    {product.fileType
+                      ? `· ${String(product.fileType).toUpperCase()}`
+                      : ""}
                   </p>
                 )}
               </div>
@@ -232,128 +278,154 @@ export default function DigitalProductsGrid({ products }: { products: any[] }) {
         ))}
       </div>
 
-      {/* Bottom Promo / Showcase Section (Clean title, placed below products) */}
-      {activePromo && (
+      {/* Bottom Featured Spotlight Section — Large Icons + Animated Emojis + Copy Link Only */}
+      {visibleSpotlightItems.length > 0 && (
         <section
           onMouseEnter={() => setPromoPaused(true)}
           onMouseLeave={() => setPromoPaused(false)}
-          className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm"
+          className="relative overflow-hidden bg-gradient-to-br from-slate-900 via-sky-950 to-slate-900 text-white rounded-2xl border border-sky-500/30 p-5 sm:p-6 shadow-xl"
         >
-          <div className="flex items-center justify-between gap-2 pb-3 mb-3 border-b border-slate-100">
-            <h2 className="text-sm sm:text-base font-bold text-slate-800">
-              ✨ Featured Spotlight · የተመረጡ ዲጂታል ፋይሎች
-            </h2>
-            {promoPool.length > 1 && (
-              <div className="flex items-center gap-1">
-                <button
-                  type="button"
-                  onClick={() =>
-                    setPromoIndex(
-                      (prev) => (prev - 1 + promoPool.length) % promoPool.length
-                    )
-                  }
-                  className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold"
-                  title="Previous"
+          {/* Floating Emojis Background Accents */}
+          <div className="pointer-events-none select-none flex items-center justify-between px-2 mb-4">
+            <div className="flex items-center justify-between w-full flex-wrap gap-3">
+              <h2 className="text-base sm:text-xl font-extrabold flex items-center gap-2">
+                <span className="emoji-pulse-rotate text-2xl">✨</span>
+                <span>Featured Spotlight · የተመረጡ ዲጂታል ፋይሎች</span>
+                <span
+                  className="emoji-float text-2xl"
+                  style={{ animationDelay: "0.4s" }}
                 >
-                  ‹
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setPromoIndex((prev) => (prev + 1) % promoPool.length)
-                  }
-                  className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold"
-                  title="Next"
+                  💎
+                </span>
+                <span
+                  className="emoji-float text-xl"
+                  style={{ animationDelay: "0.9s" }}
                 >
-                  ›
-                </button>
+                  🚀
+                </span>
+              </h2>
+
+              <div className="flex items-center gap-2">
+                <span
+                  className="emoji-float text-xl"
+                  style={{ animationDelay: "0.2s" }}
+                >
+                  ⚡
+                </span>
+                <span
+                  className="emoji-pulse-rotate text-xl"
+                  style={{ animationDelay: "0.7s" }}
+                >
+                  🎨
+                </span>
+                {promoPool.length > 1 && (
+                  <div className="flex items-center gap-1 ml-1">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPromoIndex(
+                          (prev) =>
+                            (prev - 1 + promoPool.length) % promoPool.length
+                        )
+                      }
+                      className="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs font-bold transition"
+                      title="Previous"
+                    >
+                      ‹
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPromoIndex((prev) => (prev + 1) % promoPool.length)
+                      }
+                      className="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs font-bold transition"
+                      title="Next"
+                    >
+                      ›
+                    </button>
+                  </div>
+                )}
               </div>
-            )}
+            </div>
           </div>
 
-          <div className="flex flex-col sm:flex-row items-center gap-4">
-            <div
-              onClick={() => setSelected(activePromo)}
-              className="w-full sm:w-36 h-24 rounded-xl bg-slate-100 border border-slate-200/80 flex items-center justify-center p-1.5 shrink-0 cursor-pointer overflow-hidden"
-            >
-              {activePromo.thumbnailImage ? (
-                <img
-                  src={formatDriveUrl(activePromo.thumbnailImage)}
-                  alt={activePromo.title}
-                  className="max-h-full max-w-full w-auto h-auto object-contain rounded"
-                  onError={(e) => {
-                    (e.target as HTMLImageElement).src = "/placeholder.svg";
-                  }}
-                />
-              ) : (
-                <span className="text-3xl">
-                  {getDigitalCategoryIcon(activePromo.category)}
-                </span>
-              )}
-            </div>
+          {/* Large Spotlight Cards Grid */}
+          <div
+            key={promoIndex}
+            className="spotlight-animate grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5"
+          >
+            {visibleSpotlightItems.map((item, index) => (
+              <div
+                key={`${item.id}-${index}`}
+                onClick={() => setSelected(item)}
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") setSelected(item);
+                }}
+                className="bg-white/95 text-slate-900 rounded-2xl border border-white/20 overflow-hidden hover:shadow-2xl hover:-translate-y-1 transition-all duration-300 flex flex-col cursor-pointer group"
+              >
+                {/* Large Icon / Thumbnail Box */}
+                <div className="relative h-52 sm:h-56 w-full bg-slate-100 overflow-hidden flex items-center justify-center p-3">
+                  {item.thumbnailImage ? (
+                    <img
+                      src={formatDriveUrl(item.thumbnailImage)}
+                      alt={item.title}
+                      className="max-h-full max-w-full w-auto h-auto object-contain rounded-xl group-hover:scale-105 transition-transform duration-500"
+                      onError={(e) => {
+                        (e.target as HTMLImageElement).src = "/placeholder.svg";
+                      }}
+                    />
+                  ) : (
+                    <div className="w-full h-full flex items-center justify-center text-7xl">
+                      <span
+                        className="emoji-float"
+                        style={{ animationDelay: `${index * 0.35}s` }}
+                      >
+                        {getDigitalCategoryIcon(item.category)}
+                      </span>
+                    </div>
+                  )}
 
-            <div className="flex-1 min-w-0 text-center sm:text-left">
-              <p className="text-[11px] font-semibold text-sky-700 uppercase">
-                {getDigitalCategoryIcon(activePromo.category)}{" "}
-                {getDigitalCategoryLabel(activePromo.category)}
-              </p>
-              <h3 className="text-base font-bold text-slate-900 truncate mt-0.5">
-                {activePromo.title}
-              </h3>
-              {activePromo.description && (
-                <p className="text-xs text-slate-600 line-clamp-1 mt-0.5">
-                  {activePromo.description}
-                </p>
-              )}
-              <p className="text-sm font-extrabold text-emerald-600 mt-1">
-                {Number(activePromo.price).toLocaleString()} ETB
-              </p>
-            </div>
+                  <span className="absolute top-3 left-3 px-2.5 py-1 rounded-full bg-orange-500 text-white text-xs font-bold shadow">
+                    <span className="emoji-pulse-rotate mr-1">🔥</span>
+                    {getDigitalCategoryLabel(item.category)}
+                  </span>
+                </div>
 
-            <div className="flex flex-wrap items-center justify-center gap-1.5 shrink-0">
-              <button
-                type="button"
-                onClick={() => setSelected(activePromo)}
-                className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition"
-              >
-                👁 {t("digital.preview")}
-              </button>
-              <button
-                type="button"
-                onClick={(e) => handleShare(e, activePromo, "telegram")}
-                className="px-2.5 py-2 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-700 text-xs font-semibold transition"
-              >
-                ✈️ Telegram
-              </button>
-              <button
-                type="button"
-                onClick={(e) => handleShare(e, activePromo, "whatsapp")}
-                className="px-2.5 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-semibold transition"
-              >
-                💬 WhatsApp
-              </button>
-              <button
-                type="button"
-                onClick={(e) => handleShare(e, activePromo, "facebook")}
-                className="px-2.5 py-2 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-semibold transition"
-              >
-                📘 Facebook
-              </button>
-              <button
-                type="button"
-                onClick={(e) => handleShare(e, activePromo, "tiktok")}
-                className="px-2.5 py-2 rounded-xl bg-pink-50 hover:bg-pink-100 text-pink-700 text-xs font-semibold transition"
-              >
-                {copiedId === `${activePromo.id}-tiktok` ? "✅ Copied" : "🎵 TikTok"}
-              </button>
-              <button
-                type="button"
-                onClick={(e) => handleShare(e, activePromo, "copy")}
-                className="px-2.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition"
-              >
-                {copiedId === `${activePromo.id}-copy` ? "✅ Copied" : "🔗 Copy"}
-              </button>
-            </div>
+                {/* Large Spotlight Card Body */}
+                <div className="p-4 flex-1 flex flex-col justify-between">
+                  <div>
+                    <h3 className="text-base sm:text-lg font-extrabold text-slate-900 line-clamp-1">
+                      {item.title}
+                    </h3>
+                    {item.description && (
+                      <p className="text-xs sm:text-sm text-slate-600 line-clamp-2 mt-1">
+                        {item.description}
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
+                    <p className="text-lg font-extrabold text-emerald-600">
+                      {Number(item.price).toLocaleString()}{" "}
+                      <span className="text-xs font-semibold text-slate-400">
+                        ETB
+                      </span>
+                    </p>
+
+                    {/* Copy Link Button Only */}
+                    <button
+                      type="button"
+                      onClick={(e) => handleShare(e, item, "copy")}
+                      className="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-sky-700 text-white text-xs font-bold transition shadow-sm"
+                    >
+                      {copiedId === `${item.id}-copy` ? "✅ Copied!" : "🔗 Copy Link"}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ))}
           </div>
         </section>
       )}
