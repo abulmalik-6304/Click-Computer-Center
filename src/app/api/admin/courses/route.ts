@@ -130,3 +130,84 @@ export async function POST(req: NextRequest) {
 // ✅ PUT: Update course
 export async function PUT(req: NextRequest) {
   const session = await getServerSession(authOptions);
+  if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  const role = normalizeRole((session.user as any)?.role);
+  if (role !== "owner" && role !== "manager") {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
+
+  try {
+    const body = await req.json();
+    const id = body.id || body.courseId;
+    if (!id) {
+      return NextResponse.json({ error: "Course ID required" }, { status: 400 });
+    }
+
+    const sheet = await getSheet(SHEET);
+    const rows = await sheet.getRows();
+    const row = rows.find((r) => String(r.get("Course_ID")) === String(id));
+    if (!row) {
+      return NextResponse.json({ error: "Course not found" }, { status: 404 });
+    }
+
+    if (body.titleAm !== undefined) row.set("Title_Am", body.titleAm);
+    if (body.titleEn !== undefined) row.set("Title_En", body.titleEn);
+    if (body.descriptionAm !== undefined) row.set("Description_Am", body.descriptionAm);
+    if (body.descriptionEn !== undefined) row.set("Description_En", body.descriptionEn);
+    if (body.icon !== undefined) row.set("Icon", body.icon);
+    if (body.durationAm !== undefined) row.set("Duration_Am", body.durationAm);
+    if (body.durationEn !== undefined) row.set("Duration_En", body.durationEn);
+    if (body.levelAm !== undefined) row.set("Level_Am", body.levelAm);
+    if (body.levelEn !== undefined) row.set("Level_En", body.levelEn);
+    if (body.fee !== undefined) row.set("Fee", Number(body.fee) || 0);
+    if (body.youtubePlaylistId !== undefined) {
+      row.set("YouTube_Playlist_ID", body.youtubePlaylistId);
+    }
+    if (body.gradient !== undefined) row.set("Gradient", body.gradient);
+    if (body.highlightsAm !== undefined) {
+      row.set("Highlights_Am", JSON.stringify(body.highlightsAm));
+    }
+    if (body.highlightsEn !== undefined) {
+      row.set("Highlights_En", JSON.stringify(body.highlightsEn));
+    }
+    if (body.status !== undefined) row.set("Status", body.status);
+    row.set("Updated_At", new Date().toISOString());
+
+    await row.save();
+    return NextResponse.json({ ok: true });
+  } catch (e: any) {
+    return NextResponse.json({ error: e.message }, { status: 500 });
+  }
+}
+
+// ✅ DELETE: Delete course
+export async function DELETE(req: NextRequest) {
+  const session = await getServerSession(authOptions);
+  if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  const role = normalizeRole((session.user as any)?.role);
+  if (role !== "owner" && role !== "manager") {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
+
+  try {
+    const { searchParams } = new URL(req.url);
+    const id = searchParams.get("id");
+    if (!id) {
+      return NextResponse.json({ error: "Course ID required" }, { status: 400 });
+    }
+
+    const sheet = await getSheet(SHEET);
+    const rows = await sheet.getRows();
+    const row = rows.find((r) => String(r.get("Course_ID")) === String(id));
+    if (!row) {
+      return NextResponse.json({ error: "Course not found" }, { status: 404 });
+    }
+
+    await row.delete();
+    return NextResponse.json({ ok: true });
+  } catch (e: any) {
+    return NextResponse.json({ error: e.message }, { status: 500 });
+  }
+}
