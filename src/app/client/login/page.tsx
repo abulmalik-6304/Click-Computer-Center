@@ -6,10 +6,13 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import PublicNav from "@/components/public/PublicNav";
 import PublicFooter from "@/components/public/PublicFooter";
-import { LanguageProvider } from "@/components/public/LanguageProvider";
+import { LanguageProvider, useLanguage } from "@/components/public/LanguageProvider";
 
-export default function ClientLoginPage() {
+function ClientLoginForm() {
   const router = useRouter();
+  const { lang } = useLanguage();
+  const isAm = lang === "am";
+
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
@@ -27,90 +30,113 @@ export default function ClientLoginPage() {
       });
       const data = await res.json();
       if (!res.ok) {
-        setError(data.error || "Login failed.");
+        setError(
+          data.error ||
+            (isAm
+              ? "መግባት አልተሳካም፤ ኢሜይል ወይም የይለፍ ቃል ያረጋግጡ።"
+              : "Login failed. Please check your email or password.")
+        );
         setLoading(false);
         return;
       }
       router.push("/client/dashboard");
       router.refresh();
-    } catch (err: any) {
-      setError(err?.message || "Network error.");
+    } catch {
+      setError(
+        isAm
+          ? "የኔትወርክ ችግር አጋጥሟል፤ እባክዎ እንደገና ይሞክሩ።"
+          : "Network error. Please try again."
+      );
       setLoading(false);
     }
   }
 
   return (
-    <LanguageProvider>
-      <PublicNav />
-      <main className="min-h-screen bg-slate-50 py-12 px-4 flex items-center justify-center">
-        <div className="bg-white rounded-2xl border border-slate-200 shadow-lg w-full max-w-md p-6 sm:p-8 space-y-5">
-          <div className="text-center">
-            <span className="inline-block px-3 py-1 rounded-full bg-sky-50 text-sky-700 text-xs font-bold mb-2">
-              🔐 Client Portal · የደንበኛ መግቢያ
-            </span>
-            <h1 className="text-2xl font-extrabold text-slate-900">
-              Client Login
-            </h1>
-            <p className="text-sm text-slate-500 mt-1">
-              በደንበኛ አካውንትዎ ይግቡ
-            </p>
-          </div>
-
-          <form onSubmit={handleSubmit} className="space-y-4">
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
-                Email / ኢሜይል
-              </label>
-              <input
-                type="email"
-                required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="name@example.com"
-                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:ring-2 focus:ring-sky-500 outline-none"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
-                Password / የይለፍ ቃል
-              </label>
-              <input
-                type="password"
-                required
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="••••••••"
-                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:ring-2 focus:ring-sky-500 outline-none"
-              />
-            </div>
-
-            {error && (
-              <p className="text-xs text-red-600 bg-red-50 border border-red-200 rounded-lg p-2.5">
-                ❌ {error}
-              </p>
-            )}
-
-            <button
-              type="submit"
-              disabled={loading}
-              className="w-full py-3 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-bold text-sm transition disabled:opacity-50"
-            >
-              {loading ? "Signing in..." : "Login / ግባ"}
-            </button>
-          </form>
-
-          <p className="text-center text-xs text-slate-600">
-            አዲስ ደንበኛ ነዎት?{" "}
-            <Link
-              href="/client/signup"
-              className="text-sky-700 font-bold hover:underline"
-            >
-              Create Account / ተመዝገብ
-            </Link>
+    <main className="min-h-screen bg-slate-50 py-12 px-4 flex items-center justify-center">
+      <div className="bg-white rounded-2xl border border-slate-200 shadow-lg w-full max-w-md p-6 sm:p-8 space-y-5">
+        <div className="text-center">
+          <span className="inline-block px-3 py-1 rounded-full bg-sky-50 text-sky-700 text-xs font-bold mb-2">
+            🔐 {isAm ? "የደንበኛ መግቢያ" : "Client Portal"}
+          </span>
+          <h1 className="text-2xl font-extrabold text-slate-900">
+            {isAm ? "ወደ አካውንትዎ ይግቡ" : "Client Login"}
+          </h1>
+          <p className="text-sm text-slate-500 mt-1">
+            {isAm
+              ? "በኢሜይልዎ እና በይለፍ ቃልዎ ወደ ደንበኛ ዳሽቦርድዎ ይግቡ"
+              : "Sign in with your email and password to access your dashboard"}
           </p>
         </div>
-      </main>
+
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div>
+            <label className="block text-xs font-bold text-slate-700 mb-1">
+              {isAm ? "ኢሜይል አድራሻ *" : "Email Address *"}
+            </label>
+            <input
+              type="email"
+              required
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder={isAm ? "ኢሜይልዎን ያስገቡ (name@example.com)" : "name@example.com"}
+              className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:ring-2 focus:ring-sky-500 outline-none"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-bold text-slate-700 mb-1">
+              {isAm ? "የይለፍ ቃል *" : "Password *"}
+            </label>
+            <input
+              type="password"
+              required
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder={isAm ? "የይለፍ ቃልዎን ያስገቡ" : "Enter your password"}
+              className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:ring-2 focus:ring-sky-500 outline-none"
+            />
+          </div>
+
+          {error && (
+            <p className="text-xs text-red-600 bg-red-50 border border-red-200 rounded-lg p-2.5">
+              ❌ {error}
+            </p>
+          )}
+
+          <button
+            type="submit"
+            disabled={loading}
+            className="w-full py-3 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-bold text-sm transition disabled:opacity-50"
+          >
+            {loading
+              ? isAm
+                ? "በመግባት ላይ..."
+                : "Signing in..."
+              : isAm
+              ? "ግባ"
+              : "Login"}
+          </button>
+        </form>
+
+        <p className="text-center text-xs text-slate-600">
+          {isAm ? "አዲስ ደንበኛ ነዎት? " : "New customer? "}
+          <Link
+            href="/client/signup"
+            className="text-sky-700 font-bold hover:underline"
+          >
+            {isAm ? "አዲስ አካውንት ይክፈቱ (ተመዝገብ)" : "Create an Account (Sign Up)"}
+          </Link>
+        </p>
+      </div>
+    </main>
+  );
+}
+
+export default function ClientLoginPage() {
+  return (
+    <LanguageProvider>
+      <PublicNav />
+      <ClientLoginForm />
       <PublicFooter />
     </LanguageProvider>
   );
