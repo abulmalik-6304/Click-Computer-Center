@@ -1,4 +1,5 @@
 // src/app/contact/page.tsx
+import { LanguageProvider } from "@/components/public/LanguageProvider";
 import PublicNav from "@/components/public/PublicNav";
 import PublicFooter from "@/components/public/PublicFooter";
 import ContactForm from "@/components/public/ContactForm";
@@ -12,16 +13,16 @@ export const metadata = {
 
 export default function ContactPage() {
   return (
-    <>
+    <LanguageProvider>
       <PublicNav />
 
       {/* Header */}
-      <section className="bg-gradient-to-br from-slate-900 via-emerald-950 to-slate-900 text-white py-16">
+      <section className="bg-gradient-to-br from-slate-950 via-sky-950 to-blue-950 text-white py-16">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 text-center">
           <h1 className="text-4xl sm:text-5xl font-bold mb-4">
             📞 Contact Us
           </h1>
-          <p className="text-lg text-slate-300 max-w-2xl mx-auto">
+          <p className="text-lg text-sky-100/80 max-w-2xl mx-auto">
             Have a question or need help? We're here for you.
           </p>
         </div>
@@ -38,7 +39,7 @@ export default function ContactPage() {
             {/* Phones */}
             <a
               href={`tel:${BUSINESS_INFO.phone1.replace(/\s/g, "")}`}
-              className="flex items-start gap-3 p-4 bg-white rounded-xl border border-slate-200 hover:border-emerald-300 hover:shadow-md transition"
+              className="flex items-start gap-3 p-4 bg-white rounded-xl border border-slate-200 hover:border-sky-400 hover:shadow-md transition"
             >
               <div className="text-2xl">📞</div>
               <div className="flex-1 min-w-0">
@@ -59,7 +60,7 @@ export default function ContactPage() {
               href={BUSINESS_INFO.whatsappUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="flex items-start gap-3 p-4 bg-white rounded-xl border border-slate-200 hover:border-emerald-300 hover:shadow-md transition"
+              className="flex items-start gap-3 p-4 bg-white rounded-xl border border-slate-200 hover:border-sky-400 hover:shadow-md transition"
             >
               <div className="text-2xl">💬</div>
               <div className="flex-1 min-w-0">
@@ -69,7 +70,7 @@ export default function ContactPage() {
                 <p className="font-semibold text-slate-900 mt-1">
                   {BUSINESS_INFO.whatsapp}
                 </p>
-                <p className="text-sm text-emerald-600">
+                <p className="text-sm text-sky-600">
                   Chat with us now →
                 </p>
               </div>
@@ -80,7 +81,7 @@ export default function ContactPage() {
               href={BUSINESS_INFO.telegram}
               target="_blank"
               rel="noopener noreferrer"
-              className="flex items-start gap-3 p-4 bg-white rounded-xl border border-slate-200 hover:border-blue-300 hover:shadow-md transition"
+              className="flex items-start gap-3 p-4 bg-white rounded-xl border border-slate-200 hover:border-orange-400 hover:shadow-md transition"
             >
               <div className="text-2xl">✈️</div>
               <div className="flex-1 min-w-0">
@@ -90,14 +91,14 @@ export default function ContactPage() {
                 <p className="font-semibold text-slate-900 mt-1">
                   @rizqmarket1
                 </p>
-                <p className="text-sm text-blue-600">Join our channel →</p>
+                <p className="text-sm text-orange-600">Join our channel →</p>
               </div>
             </a>
 
             {/* Email */}
             <a
               href={`mailto:${BUSINESS_INFO.email}`}
-              className="flex items-start gap-3 p-4 bg-white rounded-xl border border-slate-200 hover:border-emerald-300 hover:shadow-md transition"
+              className="flex items-start gap-3 p-4 bg-white rounded-xl border border-slate-200 hover:border-sky-400 hover:shadow-md transition"
             >
               <div className="text-2xl">📧</div>
               <div className="flex-1 min-w-0">
@@ -138,6 +139,6 @@ export default function ContactPage() {
       </main>
 
       <PublicFooter />
-    </>
+    </LanguageProvider>
   );
 }
