@@ -1,0 +1,107 @@
+// src/app/api/client/signup/route.ts
+import { NextResponse } from "next/server";
+import bcrypt from "bcryptjs";
+import crypto from "crypto";
+import { getSheet } from "@/lib/google-sheets";
+import { CLIENT_COOKIE_NAME, signClientSession } from "@/lib/client-auth";
+
+export async function POST(req: Request) {
+  try {
+    const body = await req.json();
+    const fullName = String(body.fullName || "").trim();
+    const email = String(body.email || "").trim().toLowerCase();
+    const password = String(body.password || "");
+    const phone = String(body.phone || "").trim();
+    const address = String(body.address || "").trim();
+    const city = String(body.city || "").trim();
+
+    if (!fullName || !email || !password) {
+      return NextResponse.json(
+        { error: "Full name, email, and password are required." },
+        { status: 400 }
+      );
+    }
+
+    if (password.length < 6) {
+      return NextResponse.json(
+        { error: "Password must be at least 6 characters." },
+        { status: 400 }
+      );
+    }
+
+    const sheet = await getSheet("Web_Customers_TBL");
+    if (!sheet) {
+      return NextResponse.json(
+        { error: "Web_Customers_TBL sheet not found." },
+        { status: 500 }
+      );
+    }
+
+    const rows = await sheet.getRows();
+    const existing = rows.find(
+      (r) => String(r.get("Email") || "").trim().toLowerCase() === email
+    );
+
+    if (existing) {
+      return NextResponse.json(
+        { error: "An account with this email already exists. Please log in." },
+        { status: 409 }
+      );
+    }
+
+    const customerId = `CLT-${Date.now().toString(36).toUpperCase()}-${Math.floor(
+      100 + Math.random() * 900
+    )}`;
+    const passwordHash = await bcrypt.hash(password, 10);
+    const verificationToken = crypto.randomBytes(24).toString("hex");
+    const nowIso = new Date().toISOString();
+
+    await sheet.addRow({
+      Customer_ID: customerId,
+      Full_Name: fullName,
+      Email: email,
+      Password_Hash: passwordHash,
+      Phone: phone,
+      Address: address,
+      City: city,
+      Status: "Active",
+      Email_Verified: "No",
+      Verification_Token: verificationToken,
+      Reset_Token: "",
+      Created_At: nowIso,
+      Last_Login: nowIso,
+    });
+
+    const token = signClientSession({
+      customerId,
+      fullName,
+      email,
+      phone,
+      city,
+    });
+
+    const res = NextResponse.json(
+      {
+        success: true,
+        customer: { customerId, fullName, email, phone, city },
+      },
+      { status: 201 }
+    );
+
+    res.cookies.set(CLIENT_COOKIE_NAME, token, {
+      httpOnly: true,
+      sameSite: "lax",
+      path: "/",
+      maxAge: 60 * 60 * 24 * 7,
+      secure: process.env.NODE_ENV === "production",
+    });
+
+    return res;
+  } catch (err: any) {
+    console.error("Client Signup Error:", err);
+    return NextResponse.json(
+      { error: err?.message || "Failed to create client account." },
+      { status: 500 }
+    );
+  }
+}
