@@ -5,7 +5,6 @@ import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useLanguage } from "./LanguageProvider";
-import { BUSINESS_INFO } from "@/lib/public-constants";
 
 export default function PublicNav() {
   const pathname = usePathname();
@@ -21,19 +20,26 @@ export default function PublicNav() {
   ];
 
   return (
-    <header className="sticky top-0 z-40 bg-white/90 backdrop-blur-md border-b border-slate-200 shadow-sm">
+    <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-slate-200 shadow-sm">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex items-center justify-between h-16">
-          {/* Logo */}
-          <Link href="/" className="flex items-center gap-2">
-            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-500 to-emerald-700 flex items-center justify-center text-white font-bold text-lg shadow-md">
-              C
+          {/* Brand Logo */}
+          <Link href="/" className="flex items-center gap-2.5 group">
+            <div className="w-11 h-11 rounded-xl bg-white border border-slate-200/80 p-1 flex items-center justify-center shadow-sm group-hover:shadow transition overflow-hidden shrink-0">
+              <img
+                src="/logo.png"
+                alt="Click Computer Center"
+                className="w-full h-full object-contain"
+              />
             </div>
-            <div className="hidden sm:block">
-              <p className="font-bold text-slate-900 leading-tight">
-                Click Computer
+            <div className="leading-tight">
+              <p className="font-extrabold text-base tracking-tight">
+                <span className="text-orange-500">CLICK</span>{" "}
+                <span className="text-sky-700">COMPUTER</span>
               </p>
-              <p className="text-xs text-slate-500 leading-tight">Center</p>
+              <p className="text-[11px] font-medium text-slate-500 hidden sm:block">
+                Training, Maintenance &amp; Sales
+              </p>
             </div>
           </Link>
 
@@ -42,15 +48,17 @@ export default function PublicNav() {
             {NAV.map((n) => {
               const active =
                 pathname === n.href ||
-                (n.href !== "/" && pathname?.startsWith(n.href + "/"));
+                (n.href !== "/" &&
+                  n.href !== "/store" &&
+                  pathname?.startsWith(n.href + "/"));
               return (
                 <Link
                   key={n.href}
                   href={n.href}
-                  className={`px-3 py-2 rounded-lg text-sm font-medium transition ${
+                  className={`px-3.5 py-2 rounded-lg text-sm font-semibold transition ${
                     active
-                      ? "bg-emerald-100 text-emerald-700"
-                      : "text-slate-700 hover:bg-slate-100"
+                      ? "bg-sky-50 text-sky-700 border border-sky-200/70"
+                      : "text-slate-700 hover:bg-slate-100 hover:text-sky-700"
                   }`}
                 >
                   {n.label}
@@ -62,23 +70,25 @@ export default function PublicNav() {
           {/* Right actions */}
           <div className="flex items-center gap-2">
             {/* Language toggle */}
-            <div className="flex items-center bg-slate-100 rounded-lg p-1 text-xs font-semibold">
+            <div className="flex items-center bg-slate-100 rounded-lg p-1 text-xs font-bold">
               <button
+                type="button"
                 onClick={() => setLang("am")}
-                className={`px-2 py-1 rounded ${
+                className={`px-2.5 py-1 rounded-md transition ${
                   lang === "am"
-                    ? "bg-white text-emerald-700 shadow-sm"
-                    : "text-slate-600"
+                    ? "bg-sky-600 text-white shadow-sm"
+                    : "text-slate-600 hover:text-slate-900"
                 }`}
               >
                 አማ
               </button>
               <button
+                type="button"
                 onClick={() => setLang("en")}
-                className={`px-2 py-1 rounded ${
+                className={`px-2.5 py-1 rounded-md transition ${
                   lang === "en"
-                    ? "bg-white text-emerald-700 shadow-sm"
-                    : "text-slate-600"
+                    ? "bg-sky-600 text-white shadow-sm"
+                    : "text-slate-600 hover:text-slate-900"
                 }`}
               >
                 EN
@@ -88,18 +98,19 @@ export default function PublicNav() {
             {/* Auth */}
             <Link
               href="/login"
-              className="hidden sm:inline-flex items-center gap-1 px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-100 rounded-lg transition"
+              className="hidden sm:inline-flex items-center gap-1 px-3.5 py-2 text-sm font-semibold text-sky-700 hover:bg-sky-50 rounded-lg transition"
             >
               {t("nav.login")}
             </Link>
             <Link
               href="/signup"
-              className="hidden sm:inline-flex items-center gap-1 px-3 py-2 text-sm font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg transition"
+              className="hidden sm:inline-flex items-center gap-1 px-4 py-2 text-sm font-semibold text-white bg-gradient-to-r from-orange-500 to-orange-600 hover:from-orange-600 hover:to-orange-700 rounded-lg shadow-sm transition"
             >
               {t("nav.signup")}
             </Link>
 
             <button
+              type="button"
               onClick={() => setOpen((s) => !s)}
               className="lg:hidden p-2 text-slate-700 hover:bg-slate-100 rounded-lg"
               aria-label="Menu"
@@ -117,7 +128,7 @@ export default function PublicNav() {
                 key={n.href}
                 href={n.href}
                 onClick={() => setOpen(false)}
-                className="block px-4 py-2.5 rounded-lg text-sm font-medium text-slate-700 hover:bg-slate-100"
+                className="block px-4 py-2.5 rounded-lg text-sm font-semibold text-slate-700 hover:bg-sky-50 hover:text-sky-700"
               >
                 {n.label}
               </Link>
@@ -126,14 +137,14 @@ export default function PublicNav() {
               <Link
                 href="/login"
                 onClick={() => setOpen(false)}
-                className="py-2.5 rounded-lg text-sm font-semibold text-slate-700 bg-slate-100 text-center"
+                className="py-2.5 rounded-lg text-sm font-semibold text-sky-700 bg-sky-50 text-center"
               >
                 {t("nav.login")}
               </Link>
               <Link
                 href="/signup"
                 onClick={() => setOpen(false)}
-                className="py-2.5 rounded-lg text-sm font-semibold text-white bg-emerald-600 text-center"
+                className="py-2.5 rounded-lg text-sm font-semibold text-white bg-orange-500 text-center"
               >
                 {t("nav.signup")}
               </Link>
