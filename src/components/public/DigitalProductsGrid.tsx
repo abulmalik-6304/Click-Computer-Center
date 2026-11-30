@@ -2,6 +2,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { toDriveImageUrl as formatDriveUrl } from "@/lib/drive-url";
 import { useLanguage } from "./LanguageProvider";
 import DigitalProductDetailModal from "./DigitalProductDetailModal";
@@ -24,11 +25,34 @@ function getShareText(product: any) {
 }
 
 export default function DigitalProductsGrid({ products }: { products: any[] }) {
+  const router = useRouter();
   const { t } = useLanguage();
   const [selected, setSelected] = useState<any>(null);
   const [promoIndex, setPromoIndex] = useState(0);
   const [promoPaused, setPromoPaused] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  async function openProductWithAuth(product: any) {
+    try {
+      const res = await fetch("/api/client/me", { cache: "no-store" });
+      const data = await res.json();
+      if (!data?.authenticated) {
+        const nextUrl = `/store/digital?product=${encodeURIComponent(
+          String(product.id || "")
+        )}`;
+        router.push(`/client/login?next=${encodeURIComponent(nextUrl)}`);
+        return;
+      }
+    } catch {
+      const nextUrl = `/store/digital?product=${encodeURIComponent(
+        String(product.id || "")
+      )}`;
+      router.push(`/client/login?next=${encodeURIComponent(nextUrl)}`);
+      return;
+    }
+
+    setSelected(product);
+  }
 
   useEffect(() => {
     if (typeof window === "undefined" || !products.length) return;
@@ -36,8 +60,11 @@ export default function DigitalProductsGrid({ products }: { products: any[] }) {
     const targetId = params.get("product");
     if (targetId) {
       const found = products.find((p) => String(p.id) === String(targetId));
-      if (found) setSelected(found);
+      if (found) {
+        openProductWithAuth(found);
+      }
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [products]);
 
   const promoPool =
@@ -116,7 +143,11 @@ export default function DigitalProductsGrid({ products }: { products: any[] }) {
     setTimeout(() => setCopiedId(null), 2500);
 
     if (platform === "tiktok") {
-      window.open("https://www.tiktok.com/upload", "_blank", "noopener,noreferrer");
+      window.open(
+        "https://www.tiktok.com/upload",
+        "_blank",
+        "noopener,noreferrer"
+      );
     }
   }
 
@@ -169,11 +200,12 @@ export default function DigitalProductsGrid({ products }: { products: any[] }) {
         {products.map((product) => (
           <div
             key={product.id}
-            onClick={() => setSelected(product)}
+            onClick={() => openProductWithAuth(product)}
             role="button"
             tabIndex={0}
             onKeyDown={(e) => {
-              if (e.key === "Enter" || e.key === " ") setSelected(product);
+              if (e.key === "Enter" || e.key === " ")
+                openProductWithAuth(product);
             }}
             className="bg-white rounded-xl border border-slate-200 overflow-hidden hover:shadow-md hover:border-sky-400 transition group text-left flex flex-col cursor-pointer"
           >
@@ -357,11 +389,12 @@ export default function DigitalProductsGrid({ products }: { products: any[] }) {
             {visibleSpotlightItems.map((item, index) => (
               <div
                 key={`${item.id}-${index}`}
-                onClick={() => setSelected(item)}
+                onClick={() => openProductWithAuth(item)}
                 role="button"
                 tabIndex={0}
                 onKeyDown={(e) => {
-                  if (e.key === "Enter" || e.key === " ") setSelected(item);
+                  if (e.key === "Enter" || e.key === " ")
+                    openProductWithAuth(item);
                 }}
                 className="bg-white/95 text-slate-900 rounded-2xl border border-white/20 overflow-hidden hover:shadow-2xl hover:-translate-y-1 transition-all duration-300 flex flex-col cursor-pointer group"
               >
