@@ -8,18 +8,23 @@ import { useLanguage } from "@/components/public/LanguageProvider";
 
 type TabKey = "orders" | "courses" | "notifications" | "settings";
 
+function isValidPhoneClient(phone: string): boolean {
+  const cleaned = phone.replace(/[\s\-()]/g, "");
+  return (
+    /^(\+?251|0)?[79]\d{8}$/.test(cleaned) || /^\+?\d{8,15}$/.test(cleaned)
+  );
+}
+
 export default function ClientDashboardClient({
   customer,
   orders,
   courses,
   enrollments,
-  announcements,
 }: {
   customer: any;
   orders: any[];
   courses: any[];
   enrollments: any[];
-  announcements: any[];
 }) {
   const router = useRouter();
   const { lang } = useLanguage();
@@ -27,11 +32,13 @@ export default function ClientDashboardClient({
 
   const [activeTab, setActiveTab] = useState<TabKey>("orders");
 
-  // Profile / Settings state
+  // Settings / Profile state
   const [fullName, setFullName] = useState(customer.fullName || "");
   const [phone, setPhone] = useState(customer.phone || "");
   const [city, setCity] = useState(customer.city || "");
   const [address, setAddress] = useState(customer.address || "");
+  const [avatarUrl, setAvatarUrl] = useState(customer.avatarUrl || "");
+  const [about, setAbout] = useState(customer.about || "");
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
 
@@ -47,56 +54,123 @@ export default function ClientDashboardClient({
       )
   );
 
-  // Build automatic notifications from orders + announcements
+  // Client-only notifications: payment approval, pending verification, training updates
   const notifications = [
     ...orders.map((o) => {
       const st = String(o.status || "Pending").toLowerCase();
-      const isApproved = ["approved", "verified", "paid", "completed"].includes(st);
+      const isApproved = ["approved", "verified", "paid", "completed"].includes(
+        st
+      );
+      const isRejected = ["rejected", "cancelled", "failed"].includes(st);
+
       return {
         id: `ord-${o.id}`,
-        type: isApproved ? "success" : "info",
         title: isApproved
           ? isAm
-            ? `✅ ክፍያዎ ጸድቋል: ${o.itemName}`
-            : `✅ Payment Approved: ${o.itemName}`
+            ? `✅ ክፍያዎ በተሳካ ሁኔታ ተረጋግጧል (አፕሮቭ ተደርገዋል) — ${o.itemName}`
+            : `✅ Payment Approved & Verified — ${o.itemName}`
+          : isRejected
+          ? isAm
+            ? `❌ ክፍያ/ኦርደር አልጸደቀም — ${o.itemName}`
+            : `❌ Payment / Order Rejected — ${o.itemName}`
           : isAm
-          ? `⏳ ኦርደር በማረጋገጥ ላይ: ${o.itemName}`
-          : `⏳ Order Pending Verification: ${o.itemName}`,
+          ? `⏳ ክፍያዎ በማረጋገጥ ላይ ነው (Pending) — ${o.itemName}`
+          : `⏳ Payment Pending Verification — ${o.itemName}`,
         body: isApproved
           ? isAm
             ? "ክፍያዎ ተረጋግጧል፤ ከ 'ኦርደሮች እና ዳውንሎድ' ክፍል ፋይልዎን ማውረድ ይችላሉ።"
-            : "Your payment is verified. You can now download your item from the Orders tab."
+            : "Your payment has been approved. You can now download your file from Orders & Downloads."
+          : isRejected
+          ? o.notes ||
+            (isAm
+              ? "እባክዎ ደረሰኝዎን ያረጋግጡ ወይም ያነጋግሩን።"
+              : "Please check your receipt or contact support.")
           : isAm
-          ? "የክፍያ ደረሰኝዎ ደርሶናል፤ እንደተረጋገጠ እዚህ እናሳውቅዎታለን።"
-          : "We received your order/receipt. We will notify you once verified.",
+          ? "የክፍያ ደረሰኝዎ ደርሶናል፤ ክፍያው ሲረጋገጥ ወዲያውኑ አፕሮቭ ተደርገዋል የሚል ማሳወቂያ ይደርስዎታል።"
+          : "Your receipt is under review. You will be notified as soon as payment is approved.",
         date: o.date || "",
       };
     }),
-    ...announcements.map((a) => ({
-      id: a.id,
-      type: "announcement",
-      title: `📢 ${a.title}`,
-      body: a.message,
-      date: a.date || "",
+    ...enrollments.map((en) => ({
+      id: `trn-${en.id}`,
+      title: isAm
+        ? `🎓 የስልጠና መረጃ: ${en.courseName}`
+        : `🎓 Training Update: ${en.courseName}`,
+      body:
+        en.notes ||
+        (isAm
+          ? `የምዝገባ ሁኔታ: ${en.status} ${
+              en.schedule ? `· መርሃ ግብር: ${en.schedule}` : ""
+            }`
+          : `Enrollment status: ${en.status} ${
+              en.schedule ? `· Schedule: ${en.schedule}` : ""
+            }`),
+      date: "",
     })),
   ];
 
+  function handleAvatarFileChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 1024 * 1024) {
+      setMessage(
+        isAm
+          ? "❌ የፎቶ መጠን ከ 1MB ማለፍ የለበትም።"
+          : "❌ Photo size must be 1MB or less."
+      );
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") {
+        setAvatarUrl(reader.result);
+      }
+    };
+    reader.readAsDataURL(file);
+  }
+
   async function handleSaveProfile(e: React.FormEvent) {
     e.preventDefault();
-    setSaving(true);
     setMessage("");
+
+    if (!fullName.trim()) {
+      setMessage(isAm ? "❌ ሙሉ ስም ግዴታ ነው።" : "❌ Full name is required.");
+      return;
+    }
+
+    if (!phone.trim() || !isValidPhoneClient(phone)) {
+      setMessage(
+        isAm
+          ? "❌ እባክዎ ትክክለኛ የስልክ ቁጥር ያስገቡ (ለምሳሌ 0912345678 ወይም +251912345678)።"
+          : "❌ Please enter a valid phone number (e.g. 0912345678 or +251912345678)."
+      );
+      return;
+    }
+
+    setSaving(true);
     try {
       const res = await fetch("/api/client/profile", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ fullName, phone, city, address }),
+        body: JSON.stringify({
+          fullName: fullName.trim(),
+          phone: phone.trim(),
+          city: city.trim(),
+          address: address.trim(),
+          avatarUrl,
+          about: about.trim(),
+        }),
       });
       const data = await res.json();
       if (!res.ok) {
-        setMessage(`❌ ${data.error || (isAm ? "ማስቀመጥ አልተሳካም" : "Update failed")}`);
+        setMessage(
+          `❌ ${data.error || (isAm ? "ማስቀመጥ አልተሳካም" : "Update failed")}`
+        );
       } else {
         setMessage(
-          isAm ? "✅ የግል መረጃዎ በተሳካ ሁኔታ ተዘምኗል!" : "✅ Profile updated successfully!"
+          isAm
+            ? "✅ የግል መረጃዎ በተሳካ ሁኔታ ተቀምጧል!"
+            : "✅ Profile settings saved successfully!"
         );
         router.refresh();
       }
@@ -118,7 +192,7 @@ export default function ClientDashboardClient({
     if (["approved", "verified", "paid", "completed"].includes(s)) {
       return (
         <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-          ✅ {isAm ? "ተረጋግጧል" : "Approved"}
+          ✅ {isAm ? "ተረጋግጧል (Approved)" : "Approved"}
         </span>
       );
     }
@@ -131,27 +205,53 @@ export default function ClientDashboardClient({
     }
     return (
       <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-amber-50 text-amber-700 border border-amber-200">
-        ⏳ {isAm ? "በመጠባበቅ ላይ" : "Pending"}
+        ⏳ {isAm ? "በመጠባበቅ ላይ (Pending)" : "Pending"}
       </span>
     );
   }
 
+  const initials = (fullName || customer.email || "U")
+    .trim()
+    .charAt(0)
+    .toUpperCase();
+
   return (
     <main className="min-h-screen bg-slate-50 py-8 px-4 sm:px-6 lg:px-8">
       <div className="max-w-6xl mx-auto space-y-6">
-        {/* Welcome Banner */}
+        {/* Welcome Banner with Profile Icon */}
         <div className="bg-gradient-to-r from-sky-700 via-blue-700 to-sky-800 text-white rounded-2xl p-6 shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
-            <p className="text-xs uppercase tracking-wider text-sky-200 font-semibold">
-              Client ID: {customer.customerId}
-            </p>
-            <h1 className="text-2xl sm:text-3xl font-extrabold mt-1">
-              {isAm ? `እንኳን ደህና መጡ፣ ${fullName}!` : `Welcome back, ${fullName}!`}
-            </h1>
-            <p className="text-sm text-sky-100 mt-0.5">
-              {customer.email} {phone ? `· ${phone}` : ""}
-            </p>
+          <div className="flex items-center gap-4">
+            <div className="w-16 h-16 rounded-2xl bg-white/15 border border-white/30 flex items-center justify-center overflow-hidden shrink-0">
+              {avatarUrl ? (
+                <img
+                  src={avatarUrl}
+                  alt={fullName}
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                <span className="text-2xl font-extrabold text-white">
+                  {initials}
+                </span>
+              )}
+            </div>
+            <div>
+              <p className="text-xs uppercase tracking-wider text-sky-200 font-semibold">
+                Client ID: {customer.customerId}
+              </p>
+              <h1 className="text-2xl sm:text-3xl font-extrabold mt-0.5">
+                {isAm ? `እንኳን ደህና መጡ፣ ${fullName}!` : `Welcome back, ${fullName}!`}
+              </h1>
+              <p className="text-sm text-sky-100 mt-0.5">
+                {customer.email} {phone ? `· ${phone}` : ""}
+              </p>
+              {about && (
+                <p className="text-xs text-sky-100/90 mt-1 line-clamp-1">
+                  “{about}”
+                </p>
+              )}
+            </div>
           </div>
+
           <div className="flex flex-wrap items-center gap-2">
             <Link
               href="/store"
@@ -181,11 +281,13 @@ export default function ClientDashboardClient({
             <p className="text-xs font-semibold text-slate-500">
               {isAm ? "ጠቅላላ ኦርደሮች" : "Total Orders"}
             </p>
-            <p className="text-2xl font-extrabold text-slate-900 mt-1">{orders.length}</p>
+            <p className="text-2xl font-extrabold text-slate-900 mt-1">
+              {orders.length}
+            </p>
           </div>
           <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
             <p className="text-xs font-semibold text-slate-500">
-              {isAm ? "ለዳውንሎድ ዝግጁ" : "Ready / Approved"}
+              {isAm ? "ጸድቋል / ዳውንሎድ" : "Approved / Download"}
             </p>
             <p className="text-2xl font-extrabold text-emerald-600 mt-1">
               {approvedOrders.length}
@@ -193,7 +295,7 @@ export default function ClientDashboardClient({
           </div>
           <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
             <p className="text-xs font-semibold text-slate-500">
-              {isAm ? "በማረጋገጥ ላይ" : "Pending Payment"}
+              {isAm ? "በመጠባበቅ ላይ" : "Pending Payment"}
             </p>
             <p className="text-2xl font-extrabold text-amber-600 mt-1">
               {pendingOrders.length}
@@ -256,7 +358,7 @@ export default function ClientDashboardClient({
                 : "text-slate-600 hover:bg-slate-100"
             }`}
           >
-            ⚙️ {isAm ? "ሴቲንግ (ፕሮፋይል)" : "Settings (Profile)"}
+            ⚙️ {isAm ? "ሴቲንግ" : "Settings"}
           </button>
         </div>
 
@@ -265,7 +367,10 @@ export default function ClientDashboardClient({
           <div className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-sm space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-lg font-extrabold text-slate-900">
-                📦 {isAm ? "የእኔ ኦርደሮች፣ ደረሰኞች እና ዳውንሎዶች" : "My Orders, Receipts & Downloads"}
+                📦{" "}
+                {isAm
+                  ? "የእኔ ኦርደሮች፣ ደረሰኞች እና ዳውንሎዶች"
+                  : "My Orders, Receipts & Downloads"}
               </h2>
               <Link
                 href="/store/digital"
@@ -314,7 +419,9 @@ export default function ClientDashboardClient({
                             {order.type}
                           </span>
                         </div>
-                        <h3 className="font-bold text-slate-900">{order.itemName}</h3>
+                        <h3 className="font-bold text-slate-900">
+                          {order.itemName}
+                        </h3>
                         <p className="text-xs text-slate-500">
                           {Number(order.amount || 0).toLocaleString()} ETB
                           {order.date ? ` · ${order.date}` : ""}
@@ -361,10 +468,13 @@ export default function ClientDashboardClient({
         {/* TAB 2: COURSES & TRAINING */}
         {activeTab === "courses" && (
           <div className="space-y-6">
-            {/* Enrolled Courses */}
             <div className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-sm space-y-4">
               <h2 className="text-lg font-extrabold text-slate-900">
-                🎓 {isAm ? "የተመዘገብኩባቸው ስልጠናዎች" : "My Enrolled Training"} ({enrollments.length})
+                🎓{" "}
+                {isAm
+                  ? "የተመዘገብኩባቸው ስልጠናዎች"
+                  : "My Enrolled Training"}{" "}
+                ({enrollments.length})
               </h2>
 
               {enrollments.length === 0 ? (
@@ -381,7 +491,9 @@ export default function ClientDashboardClient({
                       className="rounded-xl border border-sky-200 bg-sky-50/40 p-4 space-y-2"
                     >
                       <div className="flex items-center justify-between">
-                        <h3 className="font-bold text-slate-900">{en.courseName}</h3>
+                        <h3 className="font-bold text-slate-900">
+                          {en.courseName}
+                        </h3>
                         {renderStatusBadge(en.paymentStatus)}
                       </div>
                       {en.schedule && (
@@ -400,10 +512,10 @@ export default function ClientDashboardClient({
               )}
             </div>
 
-            {/* Available Courses from Web_Courses_TBL */}
             <div className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-sm space-y-4">
               <h2 className="text-lg font-extrabold text-slate-900">
-                📚 {isAm ? "ያሉ የትምህርት ኮርሶች" : "Available Courses"} ({courses.length})
+                📚 {isAm ? "ያሉ የትምህርት ኮርሶች" : "Available Courses"} (
+                {courses.length})
               </h2>
               <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
                 {courses.map((course) => (
@@ -419,7 +531,9 @@ export default function ClientDashboardClient({
                         </span>
                       </div>
                       <h3 className="font-bold text-slate-900 mt-2">
-                        {isAm ? course.titleAm || course.titleEn : course.titleEn || course.titleAm}
+                        {isAm
+                          ? course.titleAm || course.titleEn
+                          : course.titleEn || course.titleAm}
                       </h3>
                       <p className="text-xs text-slate-600 mt-1 line-clamp-2">
                         {isAm
@@ -430,7 +544,10 @@ export default function ClientDashboardClient({
 
                     <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
                       <span className="text-xs text-slate-500">
-                        ⏱ {isAm ? course.durationAm || course.durationEn : course.durationEn || course.durationAm}
+                        ⏱{" "}
+                        {isAm
+                          ? course.durationAm || course.durationEn
+                          : course.durationEn || course.durationAm}
                       </span>
                       {course.youtubePlaylistId ? (
                         <a
@@ -457,27 +574,33 @@ export default function ClientDashboardClient({
           </div>
         )}
 
-        {/* TAB 3: NOTIFICATIONS */}
+        {/* TAB 3: CLIENT NOTIFICATIONS ONLY */}
         {activeTab === "notifications" && (
           <div className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-sm space-y-4">
             <h2 className="text-lg font-extrabold text-slate-900">
-              🔔 {isAm ? "ማሳወቂያዎች እና መልዕክቶች" : "Notifications & Updates"}
+              🔔 {isAm ? "የክፍያ እና የአካውንት ማሳወቂያዎች" : "Payment & Account Notifications"}
             </h2>
             {notifications.length === 0 ? (
               <p className="text-sm text-slate-500 py-8 text-center">
-                {isAm ? "በአሁኑ ሰዓት አዲስ ማሳወቂያ የለም።" : "No notifications at the moment."}
+                {isAm
+                  ? "በአሁኑ ሰዓት አዲስ ማሳወቂያ የለም።"
+                  : "No notifications at the moment."}
               </p>
             ) : (
               <div className="space-y-3">
                 {notifications.map((n) => (
                   <div
                     key={n.id}
-                    className="rounded-xl border border-slate-200 p-4 bg-slate-50/60 space-y-1"
+                    className="rounded-xl border border-slate-200 p-4 bg-slate-50/70 space-y-1"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <h3 className="text-sm font-bold text-slate-900">{n.title}</h3>
+                      <h3 className="text-sm font-bold text-slate-900">
+                        {n.title}
+                      </h3>
                       {n.date && (
-                        <span className="text-[11px] text-slate-400">{n.date}</span>
+                        <span className="text-[11px] text-slate-400">
+                          {n.date}
+                        </span>
                       )}
                     </div>
                     <p className="text-xs text-slate-600">{n.body}</p>
@@ -488,47 +611,111 @@ export default function ClientDashboardClient({
           </div>
         )}
 
-        {/* TAB 4: SETTINGS (PROFILE) */}
+        {/* TAB 4: SETTINGS (REQUIRED NAME & VALID PHONE + PROFILE ICON/PHOTO + ABOUT) */}
         {activeTab === "settings" && (
           <form
             onSubmit={handleSaveProfile}
-            className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-sm max-w-xl space-y-4"
+            className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-sm max-w-2xl space-y-5"
           >
             <div>
               <h2 className="text-lg font-extrabold text-slate-900">
-                ⚙️ {isAm ? "የአካውንት ሴቲንግ (የግል መረጃ)" : "Account Settings (Profile)"}
+                ⚙️ {isAm ? "ሴቲንግ እና ፕሮፋይል" : "Settings & Profile"}
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
                 {isAm
-                  ? "የግል መረጃዎን እና አድራሻዎን እዚህ ማስተካከል ይችላሉ"
-                  : "Update your personal details and contact address"}
+                  ? "ስም እና ትክክለኛ ስልክ ቁጥር ግዴታ ናቸው፤ እንዲሁም የፕሮፋይል ፎቶ እና ስለራስዎ መረጃ ማስገባት ይችላሉ።"
+                  : "Full name and a valid phone number are required. You can also set a profile photo and about bio."}
               </p>
             </div>
 
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
-                {isAm ? "ሙሉ ስም" : "Full Name"}
-              </label>
-              <input
-                type="text"
-                value={fullName}
-                onChange={(e) => setFullName(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
-              />
+            {/* Profile Icon / Photo Preview & Upload */}
+            <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4 p-4 rounded-xl bg-slate-50 border border-slate-200">
+              <div className="w-20 h-20 rounded-2xl bg-sky-100 border border-sky-200 flex items-center justify-center overflow-hidden shrink-0">
+                {avatarUrl ? (
+                  <img
+                    src={avatarUrl}
+                    alt="Profile Icon"
+                    className="w-full h-full object-cover"
+                    onError={() => setAvatarUrl("")}
+                  />
+                ) : (
+                  <span className="text-3xl font-extrabold text-sky-700">
+                    {initials}
+                  </span>
+                )}
+              </div>
+
+              <div className="flex-1 space-y-2 w-full">
+                <p className="text-xs font-bold text-slate-800">
+                  🖼️ {isAm ? "የፕሮፋይል ፎቶ / አይከን" : "Profile Photo / Icon"}
+                </p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="cursor-pointer px-3 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-xs font-bold text-slate-700">
+                    {isAm ? "ፎቶ ምረጥ" : "Choose Photo"}
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={handleAvatarFileChange}
+                      className="hidden"
+                    />
+                  </label>
+                  {avatarUrl && (
+                    <button
+                      type="button"
+                      onClick={() => setAvatarUrl("")}
+                      className="px-3 py-1.5 rounded-lg bg-red-50 text-red-600 hover:bg-red-100 text-xs font-bold"
+                    >
+                      {isAm ? "አጥፋ" : "Remove"}
+                    </button>
+                  )}
+                </div>
+                <input
+                  type="text"
+                  value={avatarUrl}
+                  onChange={(e) => setAvatarUrl(e.target.value)}
+                  placeholder={
+                    isAm
+                      ? "ወይም የፎቶ ሊንክ (URL) እዚህ ያስገቡ"
+                      : "Or paste an image URL here"
+                  }
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs"
+                />
+              </div>
             </div>
 
-            <div className="grid sm:grid-cols-2 gap-3">
+            {/* Required Full Name & Valid Phone */}
+            <div className="grid sm:grid-cols-2 gap-4">
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">
-                  {isAm ? "ስልክ ቁጥር" : "Phone Number"}
+                  {isAm ? "ሙሉ ስም *" : "Full Name *"}
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={fullName}
+                  onChange={(e) => setFullName(e.target.value)}
+                  placeholder={isAm ? "ሙሉ ስምዎን ያስገቡ" : "Enter full name"}
+                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:ring-2 focus:ring-sky-500 outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  {isAm ? "ስልክ ቁጥር *" : "Phone Number *"}
                 </label>
                 <input
                   type="tel"
+                  required
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
-                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
+                  placeholder="0912345678 / +2519..."
+                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:ring-2 focus:ring-sky-500 outline-none"
                 />
               </div>
+            </div>
+
+            {/* City & Address */}
+            <div className="grid sm:grid-cols-2 gap-4">
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">
                   {isAm ? "ከተማ" : "City"}
@@ -537,25 +724,45 @@ export default function ClientDashboardClient({
                   type="text"
                   value={city}
                   onChange={(e) => setCity(e.target.value)}
-                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
+                  placeholder={isAm ? "ከተማ" : "City"}
+                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:ring-2 focus:ring-sky-500 outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  {isAm ? "አድራሻ" : "Address"}
+                </label>
+                <input
+                  type="text"
+                  value={address}
+                  onChange={(e) => setAddress(e.target.value)}
+                  placeholder={isAm ? "ቀበሌ / ሰፈር" : "Address"}
+                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:ring-2 focus:ring-sky-500 outline-none"
                 />
               </div>
             </div>
 
+            {/* About / Bio */}
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1">
-                {isAm ? "አድራሻ" : "Address"}
+                {isAm ? "ስለ እኔ / አጭር መግለጫ" : "About / Bio"}
               </label>
-              <input
-                type="text"
-                value={address}
-                onChange={(e) => setAddress(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
+              <textarea
+                rows={3}
+                value={about}
+                onChange={(e) => setAbout(e.target.value)}
+                placeholder={
+                  isAm
+                    ? "ስለራስዎ ወይም ስለ ስራዎ የተወሰነ ነገር እዚህ ይጻፉ..."
+                    : "Write a short note about yourself..."
+                }
+                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:ring-2 focus:ring-sky-500 outline-none"
               />
             </div>
 
             {message && (
-              <p className="text-xs font-semibold text-slate-700 bg-slate-50 p-2.5 rounded-lg border border-slate-200">
+              <p className="text-xs font-semibold text-slate-800 bg-slate-50 p-3 rounded-xl border border-slate-200">
                 {message}
               </p>
             )}
