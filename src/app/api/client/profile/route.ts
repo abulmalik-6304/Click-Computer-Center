@@ -1,7 +1,17 @@
 // src/app/api/client/profile/route.ts
 import { NextResponse } from "next/server";
-import { getServerClientSession, CLIENT_COOKIE_NAME, signClientSession } from "@/lib/client-auth";
-import { getSheet } from "@/lib/google-sheets";
+import {
+  getServerClientSession,
+  CLIENT_COOKIE_NAME,
+  signClientSession,
+} from "@/lib/client-auth";
+import { getSheet, SHEETS } from "@/lib/google-sheets";
+
+function isValidPhone(phone: string): boolean {
+  const cleaned = phone.replace(/[\s\-()]/g, "");
+  // Accepts Ethiopian (+2519..., 09..., +2517..., 07...) or international 8-15 digits
+  return /^(\+?251|0)?[79]\d{8}$/.test(cleaned) || /^\+?\d{8,15}$/.test(cleaned);
+}
 
 export async function PATCH(req: Request) {
   try {
@@ -13,33 +23,68 @@ export async function PATCH(req: Request) {
     const body = await req.json();
     const fullName = String(body.fullName || "").trim();
     const phone = String(body.phone || "").trim();
-    const address = String(body.address || "").trim();
     const city = String(body.city || "").trim();
+    const address = String(body.address || "").trim();
+    const avatarUrl = String(body.avatarUrl || "").trim();
+    const about = String(body.about || "").trim();
 
     if (!fullName) {
-      return NextResponse.json({ error: "Full name is required." }, { status: 400 });
+      return NextResponse.json(
+        { error: "Full name is required / ሙሉ ስም ግዴታ ነው።" },
+        { status: 400 }
+      );
     }
 
-    const sheet = await getSheet("Web_Customers_TBL");
+    if (!phone || !isValidPhone(phone)) {
+      return NextResponse.json(
+        {
+          error:
+            "Please enter a valid phone number / እባክዎ ትክክለኛ የስልክ ቁጥር ያስገቡ (ለምሳሌ 09... ወይም +2519...)።",
+        },
+        { status: 400 }
+      );
+    }
+
+    const sheet = await getSheet(SHEETS.WEB_CUSTOMERS);
     if (!sheet) {
-      return NextResponse.json({ error: "Sheet not found" }, { status: 500 });
+      return NextResponse.json(
+        { error: "Web_Customers_TBL not found" },
+        { status: 500 }
+      );
     }
 
     const rows = await sheet.getRows();
     const row = rows.find(
       (r) =>
         String(r.get("Customer_ID") || "").trim() === session.customerId ||
-        String(r.get("Email") || "").trim().toLowerCase() === session.email.toLowerCase()
+        String(r.get("Email") || "").trim().toLowerCase() ===
+          session.email.toLowerCase()
     );
 
     if (!row) {
-      return NextResponse.json({ error: "Customer not found" }, { status: 404 });
+      return NextResponse.json(
+        { error: "Customer not found" },
+        { status: 404 }
+      );
     }
 
     row.set("Full_Name", fullName);
     row.set("Phone", phone);
-    row.set("Address", address);
     row.set("City", city);
+    row.set("Address", address);
+
+    // Optional columns if present in Web_Customers_TBL
+    try {
+      row.set("Avatar_URL", avatarUrl);
+    } catch {
+      /* column not yet created */
+    }
+    try {
+      row.set("About", about);
+    } catch {
+      /* column not yet created */
+    }
+
     await row.save();
 
     const newToken = signClientSession({
@@ -57,8 +102,10 @@ export async function PATCH(req: Request) {
         fullName,
         email: session.email,
         phone,
-        address,
         city,
+        address,
+        avatarUrl,
+        about,
       },
     });
 
