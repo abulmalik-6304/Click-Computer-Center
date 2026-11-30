@@ -15,7 +15,6 @@ export default async function ClientDashboardPage() {
     redirect("/client/login?next=/client/dashboard");
   }
 
-  // 1. Customer Profile (Web_Customers_TBL)
   let customerData: any = {
     customerId: session.customerId,
     fullName: session.fullName,
@@ -23,6 +22,8 @@ export default async function ClientDashboardPage() {
     phone: session.phone || "",
     address: "",
     city: session.city || "",
+    avatarUrl: "",
+    about: "",
     status: "Active",
   };
 
@@ -43,6 +44,8 @@ export default async function ClientDashboardPage() {
         phone: String(found.get("Phone") || ""),
         address: String(found.get("Address") || ""),
         city: String(found.get("City") || ""),
+        avatarUrl: String(found.get("Avatar_URL") || ""),
+        about: String(found.get("About") || ""),
         status: String(found.get("Status") || "Active"),
       };
     }
@@ -53,7 +56,6 @@ export default async function ClientDashboardPage() {
   const emailLower = customerData.email.toLowerCase();
   const phoneClean = customerData.phone.replace(/\s+/g, "");
 
-  // 2. Client Orders & Payments (Payments_TBL / Sales_TBL)
   let orders: any[] = [];
   try {
     const paySheet = await getSheet(SHEETS.PAYMENTS);
@@ -73,9 +75,14 @@ export default async function ClientDashboardPage() {
         );
       })
       .map((r, idx) => ({
-        id: String(r.get("Payment_ID") || r.get("Order_ID") || `ORD-${idx + 1}`),
+        id: String(
+          r.get("Payment_ID") || r.get("Order_ID") || `ORD-${idx + 1}`
+        ),
         itemName: String(
-          r.get("Item_Name") || r.get("Product_Name") || r.get("Description") || "Order"
+          r.get("Item_Name") ||
+            r.get("Product_Name") ||
+            r.get("Description") ||
+            "Order"
         ),
         type: String(r.get("Type") || r.get("Order_Type") || "Digital"),
         amount: Number(r.get("Amount") || r.get("Total") || 0),
@@ -90,7 +97,6 @@ export default async function ClientDashboardPage() {
     orders = [];
   }
 
-  // 3. Courses (Web_Courses_TBL) & Student Enrollments (Training_TBL)
   let courses: any[] = [];
   try {
     const courseSheet = await getSheet(SHEETS.WEB_COURSES);
@@ -143,26 +149,6 @@ export default async function ClientDashboardPage() {
     enrollments = [];
   }
 
-  // 4. Announcements / Notifications (Announcements_TBL)
-  let announcements: any[] = [];
-  try {
-    const annSheet = await getSheet(SHEETS.ANNOUNCEMENTS);
-    const rows = await annSheet.getRows();
-    announcements = rows
-      .map((r, idx) => ({
-        id: String(r.get("ID") || `ANN-${idx + 1}`),
-        title: String(r.get("Title") || r.get("Subject") || "ማሳወቂያ / Notice"),
-        message: String(r.get("Message") || r.get("Content") || ""),
-        date: String(r.get("Date") || r.get("Created_At") || ""),
-        target: String(r.get("Target") || "All"),
-      }))
-      .filter((a) => a.message)
-      .reverse()
-      .slice(0, 15);
-  } catch {
-    announcements = [];
-  }
-
   return (
     <LanguageProvider>
       <PublicNav />
@@ -171,7 +157,6 @@ export default async function ClientDashboardPage() {
         orders={orders}
         courses={courses}
         enrollments={enrollments}
-        announcements={announcements}
       />
       <PublicFooter />
     </LanguageProvider>
