@@ -1,8 +1,9 @@
 // src/components/store/WebProductDetailModal.tsx
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toDriveImageUrl as formatDriveUrl } from "@/lib/drive-url";
+import { useLanguage } from "@/components/public/LanguageProvider";
 
 export interface WebStoreProduct {
   webProductId: string;
@@ -21,6 +22,63 @@ export interface WebStoreProduct {
   unitType?: string;
 }
 
+type Lang = "am" | "en";
+
+const COPY = {
+  en: {
+    featured: "Featured",
+    code: "Code",
+    inStock: (stock: number, unit: string) => `In Stock (${stock} ${unit})`,
+    outOfStock: "Out of Stock",
+    productDetails: "Product Details",
+    defaultDesc: (name: string) =>
+      `${name} — available at Click Computer Center. Contact us on WhatsApp for full specifications and ordering.`,
+    orderOnWa: "Order on WhatsApp",
+    quickReplyTitle: "Quick WhatsApp Reply (For Incoming Order Messages)",
+    quickReplySub: (orderText: string) =>
+      `Ready-to-send product details when someone messages "${orderText}"`,
+    copyReply: "Copy Reply",
+    copied: "Copied",
+    sendViaWa: "Send via WA",
+    orderMsg: (name: string, price: string) =>
+      `Hi! I want to order: ${name} (${price})`,
+    replyPrice: "Price",
+    replyCode: "Code",
+    replyCategory: "Category",
+    replyAvailability: "Availability",
+    replyAvailIn: (stock: number, unit: string) => `In Stock (${stock} ${unit})`,
+    replyAvailOut: "Out of Stock",
+    replyDetails: "Details",
+    storeName: "Click Computer Center",
+  },
+  am: {
+    featured: "ተመራጭ",
+    code: "ኮድ",
+    inStock: (stock: number, unit: string) => `በክምችት አለ (${stock} ${unit})`,
+    outOfStock: "ክምችት አልቋል",
+    productDetails: "የምርት ዝርዝር መረጃ",
+    defaultDesc: (name: string) =>
+      `${name} — በክሊክ ኮምፒውተር ሴንተር ይገኛል። ለተጨማሪ ዝርዝር እና ለማዘዝ በዋትስአፕ ያነጋግሩን።`,
+    orderOnWa: "በዋትስአፕ ይዘዙ",
+    quickReplyTitle: "ፈጣን የዋትስአፕ ምላሽ (ለሚመጡ የትዕዛዝ መልዕክቶች)",
+    quickReplySub: (orderText: string) =>
+      `አንድ ሰው "${orderText}" ሲልህ ወዲያውኑ የምትልከው ዝርዝር መልዕክት`,
+    copyReply: "ምላሽ ቅዳ",
+    copied: "ተቀድቷል",
+    sendViaWa: "በዋትስአፕ ላክ",
+    orderMsg: (name: string, price: string) =>
+      `Hi! I want to order: ${name} (${price})`,
+    replyPrice: "ዋጋ",
+    replyCode: "ኮድ",
+    replyCategory: "ምድብ",
+    replyAvailability: "ሁኔታ",
+    replyAvailIn: (stock: number, unit: string) => `በክምችት አለ (${stock} ${unit})`,
+    replyAvailOut: "ክምችት አልቋል",
+    replyDetails: "ዝርዝር መረጃ",
+    storeName: "ክሊክ ኮምፒውተር ሴንተር",
+  },
+};
+
 export default function WebProductDetailModal({
   product,
   whatsappNumber,
@@ -30,30 +88,46 @@ export default function WebProductDetailModal({
   whatsappNumber: string;
   onClose: () => void;
 }) {
+  const { lang: providerLang } = useLanguage() as { lang?: string };
+  const initialLang: Lang =
+    String(providerLang || "").toLowerCase().startsWith("en") ? "en" : "am";
+  const [lang, setLang] = useState<Lang>(initialLang);
   const [copiedReply, setCopiedReply] = useState(false);
 
+  useEffect(() => {
+    if (providerLang) {
+      setLang(
+        String(providerLang).toLowerCase().startsWith("en") ? "en" : "am"
+      );
+    }
+  }, [providerLang]);
+
+  const t = COPY[lang];
+  const unit = product.unitType || (lang === "am" ? "ፍሬ" : "pcs");
   const formattedPrice = `${Number(product.displayPrice || 0).toLocaleString()} ETB`;
   const cleanPhone = String(whatsappNumber || "").replace(/[^\d]/g, "");
 
-  const orderText = `Hi! I want to order: ${product.displayName} (${formattedPrice})`;
+  const orderText = t.orderMsg(product.displayName, formattedPrice);
   const whatsappOrderUrl = cleanPhone
     ? `https://wa.me/${cleanPhone}?text=${encodeURIComponent(orderText)}`
     : `https://wa.me/?text=${encodeURIComponent(orderText)}`;
 
   const detailedReplyText = [
     `📦 *${product.displayName}*`,
-    `💰 Price: *${formattedPrice}*`,
-    product.itemCode ? `🔖 Code: ${product.itemCode}` : "",
-    product.category ? `🗂 Category: ${product.category}` : "",
+    `💰 ${t.replyPrice}: *${formattedPrice}*`,
+    product.itemCode ? `🔖 ${t.replyCode}: ${product.itemCode}` : "",
+    product.category ? `🗂 ${t.replyCategory}: ${product.category}` : "",
     typeof product.stock === "number"
-      ? `📊 Availability: ${
+      ? `📊 ${t.replyAvailability}: ${
           product.stock > 0
-            ? `In Stock (${product.stock} ${product.unitType || "pcs"})`
-            : "Out of Stock"
+            ? t.replyAvailIn(product.stock, unit)
+            : t.replyAvailOut
         }`
       : "",
-    product.webDescription ? `\n📝 *Details:*\n${product.webDescription}` : "",
-    `\n📍 Click Computer Center`,
+    product.webDescription
+      ? `\n📝 *${t.replyDetails}:*\n${product.webDescription}`
+      : "",
+    `\n📍 ${t.storeName}`,
   ]
     .filter(Boolean)
     .join("\n");
@@ -88,24 +162,52 @@ export default function WebProductDetailModal({
         className="bg-white rounded-2xl shadow-2xl w-full max-w-2xl max-h-[92vh] overflow-y-auto"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="sticky top-0 bg-white border-b border-slate-200 px-5 py-3.5 flex items-center justify-between z-10">
-          <div className="flex items-center gap-2">
-            <h2 className="text-base sm:text-lg font-bold text-slate-900">
+        <div className="sticky top-0 bg-white border-b border-slate-200 px-5 py-3.5 flex items-center justify-between gap-2 z-10">
+          <div className="flex items-center gap-2 min-w-0">
+            <h2 className="text-base sm:text-lg font-bold text-slate-900 truncate">
               {product.displayName}
             </h2>
             {product.featured && (
-              <span className="px-2 py-0.5 text-xs font-semibold rounded-full bg-amber-100 text-amber-800">
-                ⭐ Featured
+              <span className="px-2 py-0.5 text-xs font-semibold rounded-full bg-amber-100 text-amber-800 shrink-0">
+                ⭐ {t.featured}
               </span>
             )}
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="px-3 py-1 text-sm bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg"
-          >
-            ✕
-          </button>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <div className="inline-flex rounded-lg bg-slate-100 p-0.5 text-xs font-semibold">
+              <button
+                type="button"
+                onClick={() => setLang("am")}
+                className={`px-2.5 py-1 rounded-md transition ${
+                  lang === "am"
+                    ? "bg-slate-900 text-white shadow-sm"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                አማ
+              </button>
+              <button
+                type="button"
+                onClick={() => setLang("en")}
+                className={`px-2.5 py-1 rounded-md transition ${
+                  lang === "en"
+                    ? "bg-slate-900 text-white shadow-sm"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                EN
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-3 py-1 text-sm bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg"
+            >
+              ✕
+            </button>
+          </div>
         </div>
 
         <div className="p-5 space-y-5">
@@ -135,7 +237,7 @@ export default function WebProductDetailModal({
                   )}
                   {product.itemCode && (
                     <span className="px-2.5 py-1 rounded-full bg-slate-100 text-slate-700 font-medium">
-                      Code: {product.itemCode}
+                      {t.code}: {product.itemCode}
                     </span>
                   )}
                   {typeof product.stock === "number" && (
@@ -147,19 +249,18 @@ export default function WebProductDetailModal({
                       }`}
                     >
                       {product.stock > 0
-                        ? `In Stock (${product.stock})`
-                        : "Out of Stock"}
+                        ? t.inStock(product.stock, unit)
+                        : t.outOfStock}
                     </span>
                   )}
                 </div>
 
                 <div className="pt-2 border-t border-slate-100">
                   <p className="text-xs font-semibold text-slate-500 uppercase mb-1">
-                    Product Details
+                    {t.productDetails}
                   </p>
                   <p className="text-sm text-slate-700 whitespace-pre-line leading-relaxed">
-                    {product.webDescription ||
-                      `${product.displayName} — available at Click Computer Center. Contact us on WhatsApp for full specifications and ordering.`}
+                    {product.webDescription || t.defaultDesc(product.displayName)}
                   </p>
                 </div>
               </div>
@@ -170,7 +271,7 @@ export default function WebProductDetailModal({
                 rel="noopener noreferrer"
                 className="w-full py-3 px-4 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-xl text-center text-sm transition shadow-sm"
               >
-                💬 Order on WhatsApp
+                💬 {t.orderOnWa}
               </a>
             </div>
           </div>
@@ -179,11 +280,10 @@ export default function WebProductDetailModal({
             <div className="flex items-center justify-between gap-2 flex-wrap">
               <div>
                 <p className="text-xs font-bold text-slate-800">
-                  ⚡ Quick WhatsApp Reply (For Incoming Order Messages)
+                  ⚡ {t.quickReplyTitle}
                 </p>
                 <p className="text-[11px] text-slate-500">
-                  Ready-to-send product details when someone messages &ldquo;
-                  {orderText}&rdquo;
+                  {t.quickReplySub(orderText)}
                 </p>
               </div>
               <div className="flex gap-2">
@@ -192,7 +292,7 @@ export default function WebProductDetailModal({
                   onClick={handleCopyReply}
                   className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-slate-900 hover:bg-slate-800 text-white"
                 >
-                  {copiedReply ? "✅ Copied" : "📋 Copy Reply"}
+                  {copiedReply ? `✅ ${t.copied}` : `📋 ${t.copyReply}`}
                 </button>
                 <a
                   href={whatsappQuickReplyUrl}
@@ -200,7 +300,7 @@ export default function WebProductDetailModal({
                   rel="noopener noreferrer"
                   className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-emerald-100 hover:bg-emerald-200 text-emerald-800"
                 >
-                  Send via WA
+                  {t.sendViaWa}
                 </a>
               </div>
             </div>
