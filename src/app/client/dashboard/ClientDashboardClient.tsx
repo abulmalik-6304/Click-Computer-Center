@@ -15,6 +15,35 @@ function isValidPhoneClient(phone: string): boolean {
   );
 }
 
+function compressAvatarDataUrl(file: File, maxSize = 240): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("Failed to read file"));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error("Invalid image"));
+      img.onload = () => {
+        const scale = Math.min(1, maxSize / Math.max(img.width, img.height));
+        const width = Math.max(1, Math.round(img.width * scale));
+        const height = Math.max(1, Math.round(img.height * scale));
+        const canvas = document.createElement("canvas");
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          reject(new Error("Canvas not available"));
+          return;
+        }
+        ctx.drawImage(img, 0, 0, width, height);
+        const compressed = canvas.toDataURL("image/jpeg", 0.72);
+        resolve(compressed);
+      };
+      img.src = String(reader.result || "");
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
 export default function ClientDashboardClient({
   customer,
   orders,
@@ -32,7 +61,8 @@ export default function ClientDashboardClient({
 
   const [activeTab, setActiveTab] = useState<TabKey>("orders");
 
-  // Settings / Profile state (NO URL/Copy Link inputs)
+  // Settings / Profile state (Locked by default until "Edit Profile" is clicked)
+  const [isEditing, setIsEditing] = useState(false);
   const [fullName, setFullName] = useState(customer.fullName || "");
   const [phone, setPhone] = useState(customer.phone || "");
   const [city, setCity] = useState(customer.city || "");
@@ -50,9 +80,15 @@ export default function ClientDashboardClient({
   );
   const pendingOrders = orders.filter(
     (o) =>
-      !["approved", "verified", "paid", "completed", "rejected", "cancelled", "failed"].includes(
-        String(o.status || "").toLowerCase()
-      )
+      ![
+        "approved",
+        "verified",
+        "paid",
+        "completed",
+        "rejected",
+        "cancelled",
+        "failed",
+      ].includes(String(o.status || "").toLowerCase())
   );
 
   // Client notifications: payment approval, rejection, pending verification, training updates
@@ -101,43 +137,77 @@ export default function ClientDashboardClient({
         en.notes ||
         (isAm
           ? `የምዝገባ ሁኔታ: ${en.status} · ክፍያ: ${en.paymentStatus}${
-              en.feePaid > 0 ? ` (${Number(en.feePaid).toLocaleString()} ETB)` : ""
+              en.feePaid > 0
+                ? ` (${Number(en.feePaid).toLocaleString()} ETB)`
+                : ""
             }${en.schedule ? ` · መርሃ ግብር: ${en.schedule}` : ""}`
           : `Enrollment status: ${en.status} · Payment: ${en.paymentStatus}${
-              en.feePaid > 0 ? ` (${Number(en.feePaid).toLocaleString()} ETB)` : ""
+              en.feePaid > 0
+                ? ` (${Number(en.feePaid).toLocaleString()} ETB)`
+                : ""
             }${en.schedule ? ` · Schedule: ${en.schedule}` : ""}`),
       date: en.date || "",
     })),
   ];
 
-  function handleAvatarFileChange(e: React.ChangeEvent<HTMLInputElement>) {
+  function handleStartEditing() {
+    setMessage("");
+    setIsEditing(true);
+  }
+
+  function handleCancelEditing() {
+    setFullName(customer.fullName || "");
+    setPhone(customer.phone || "");
+    setCity(customer.city || "");
+    setAddress(customer.address || "");
+    setAvatarUrl(customer.avatarUrl || "");
+    setAbout(customer.about || "");
+    setIsEditing(false);
+    setMessage("");
+    if (fileInputRef.current) fileInputRef.current.value = "";
+  }
+
+  async function handleAvatarFileChange(e: React.ChangeEvent<HTMLInputElement>) {
+    if (!isEditing) return;
     const file = e.target.files?.[0];
     if (!file) return;
-    if (file.size > 1024 * 1024) {
+    if (file.size > 3 * 1024 * 1024) {
       setMessage(
         isAm
-          ? "❌ የፎቶ መጠን ከ 1MB ማለፍ የለበትም።"
-          : "❌ Photo size must be 1MB or less."
+          ? "❌ የፎቶ መጠን ከ 3MB ማለፍ የለበትም።"
+          : "❌ Photo size must be 3MB or less."
       );
       return;
     }
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === "string") {
-        setAvatarUrl(reader.result);
+
+    try {
+      const compactDataUrl = await compressAvatarDataUrl(file, 240);
+      if (compactDataUrl.length > 45000) {
         setMessage(
           isAm
-            ? "✅ አዲስ የፕሮፋይል ፎቶ ተመርጧል፤ ለማስቀመጥ 'ለውጦችን አስቀምጥ' ይጫኑ።"
-            : "✅ New profile photo selected. Click 'Save Changes' to apply."
+            ? "❌ ፎቶው በጣም ዝርዝር ስለሆነ በትንሹ መቀመጥ አልቻለም፤ ሌላ ፎቶ ይምረጡ።"
+            : "❌ Image could not be compressed small enough. Choose another photo."
         );
+        return;
       }
-    };
-    reader.readAsDataURL(file);
-    if (fileInputRef.current) fileInputRef.current.value = "";
+      setAvatarUrl(compactDataUrl);
+      setMessage(
+        isAm
+          ? "✅ አዲስ የፕሮፋይል ፎቶ ተመርጧል፤ ለማስቀመጥ 'ለውጦችን አስቀምጥ' ይጫኑ።"
+          : "✅ New profile photo selected. Click 'Save Changes' to apply."
+      );
+    } catch {
+      setMessage(
+        isAm ? "❌ ፎቶውን ማዘጋጀት አልተሳካም።" : "❌ Failed to process photo."
+      );
+    } finally {
+      if (fileInputRef.current) fileInputRef.current.value = "";
+    }
   }
 
   async function handleSaveProfile(e: React.FormEvent) {
     e.preventDefault();
+    if (!isEditing) return;
     setMessage("");
 
     if (!fullName.trim()) {
@@ -179,6 +249,7 @@ export default function ClientDashboardClient({
             ? "✅ የግል መረጃዎ በተሳካ ሁኔታ ተቀምጧል!"
             : "✅ Profile settings saved successfully!"
         );
+        setIsEditing(false);
         router.refresh();
       }
     } catch {
@@ -222,6 +293,10 @@ export default function ClientDashboardClient({
     .charAt(0)
     .toUpperCase();
 
+  const inputClass = isEditing
+    ? "w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:ring-2 focus:ring-sky-500 outline-none"
+    : "w-full rounded-xl border border-slate-200 bg-slate-100/80 px-3.5 py-2.5 text-sm text-slate-600 cursor-not-allowed outline-none";
+
   return (
     <main className="min-h-screen bg-slate-50 py-8 px-4 sm:px-6 lg:px-8">
       <div className="max-w-6xl mx-auto space-y-6">
@@ -246,7 +321,9 @@ export default function ClientDashboardClient({
                 Client ID: {customer.customerId}
               </p>
               <h1 className="text-2xl sm:text-3xl font-extrabold mt-0.5">
-                {isAm ? `እንኳን ደህና መጡ፣ ${fullName}!` : `Welcome back, ${fullName}!`}
+                {isAm
+                  ? `እንኳን ደህና መጡ፣ ${fullName}!`
+                  : `Welcome back, ${fullName}!`}
               </h1>
               <p className="text-sm text-sky-100 mt-0.5">
                 {customer.email} {phone ? `· ${phone}` : ""}
@@ -329,7 +406,8 @@ export default function ClientDashboardClient({
                 : "text-slate-600 hover:bg-slate-100"
             }`}
           >
-            📦 {isAm ? "ኦርደሮች እና ዳውንሎድ" : "Orders & Downloads"} ({orders.length})
+            📦 {isAm ? "ኦርደሮች እና ዳውንሎድ" : "Orders & Downloads"} (
+            {orders.length})
           </button>
 
           <button
@@ -341,7 +419,8 @@ export default function ClientDashboardClient({
                 : "text-slate-600 hover:bg-slate-100"
             }`}
           >
-            🎓 {isAm ? "ትምህርት እና ስልጠና" : "My Courses & Training"} ({enrollments.length})
+            🎓 {isAm ? "ትምህርት እና ስልጠና" : "My Courses & Training"} (
+            {enrollments.length})
           </button>
 
           <button
@@ -358,7 +437,11 @@ export default function ClientDashboardClient({
 
           <button
             type="button"
-            onClick={() => setActiveTab("settings")}
+            onClick={() => {
+              setActiveTab("settings");
+              setIsEditing(false);
+              setMessage("");
+            }}
             className={`px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition ml-auto ${
               activeTab === "settings"
                 ? "bg-slate-900 text-white shadow-sm"
@@ -411,7 +494,9 @@ export default function ClientDashboardClient({
                     "paid",
                     "completed",
                   ].includes(st);
-                  const isRejected = ["rejected", "cancelled", "failed"].includes(st);
+                  const isRejected = ["rejected", "cancelled", "failed"].includes(
+                    st
+                  );
 
                   return (
                     <div
@@ -464,7 +549,9 @@ export default function ClientDashboardClient({
                             </a>
                           ) : isRejected ? (
                             <span className="text-xs text-red-700 font-semibold">
-                              {isAm ? "ኦርደሩ አልጸደቀም (Rejected)" : "Order Rejected"}
+                              {isAm
+                                ? "ኦርደሩ አልጸደቀም (Rejected)"
+                                : "Order Rejected"}
                             </span>
                           ) : (
                             <span className="text-xs text-amber-700 font-semibold">
@@ -682,24 +769,44 @@ export default function ClientDashboardClient({
           </div>
         )}
 
-        {/* TAB 4: SETTINGS (Clean Profile Photo Upload/Remove — NO Copy Link / URL Box) */}
+        {/* TAB 4: SETTINGS (Locked by default until "Edit Profile" is clicked) */}
         {activeTab === "settings" && (
           <form
             onSubmit={handleSaveProfile}
             className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-sm max-w-2xl space-y-5"
           >
-            <div>
-              <h2 className="text-lg font-extrabold text-slate-900">
-                ⚙️ {isAm ? "ሴቲንግ እና ፕሮፋይል" : "Settings & Profile"}
-              </h2>
-              <p className="text-xs text-slate-500 mt-0.5">
-                {isAm
-                  ? "የፕሮፋይል ፎቶዎን እና የግል መረጃዎን እዚህ ያዘምኑ።"
-                  : "Update your profile photo and personal account details."}
-              </p>
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h2 className="text-lg font-extrabold text-slate-900">
+                  ⚙️ {isAm ? "ሴቲንግ እና ፕሮፋይል" : "Settings & Profile"}
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  {isEditing
+                    ? isAm
+                      ? "አሁን የኤዲት ሁነታ ክፍት ነው፤ መረጃዎን አዘምነው 'ለውጦችን አስቀምጥ' ይጫኑ።"
+                      : "Editing unlocked. Update your details and click Save Changes."
+                    : isAm
+                    ? "በስህተት እንዳይቀየር ተቆልፏል፤ ለማስተካከል 'Edit Profile' ይጫኑ።"
+                    : "Locked to prevent accidental changes. Click Edit Profile to modify."}
+                </p>
+              </div>
+
+              {!isEditing ? (
+                <button
+                  type="button"
+                  onClick={handleStartEditing}
+                  className="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold shadow-sm transition shrink-0"
+                >
+                  ✏️ {isAm ? "Edit Profile" : "Edit Profile"}
+                </button>
+              ) : (
+                <span className="px-3 py-1 rounded-full bg-amber-50 text-amber-700 border border-amber-200 text-xs font-bold">
+                  🔓 {isAm ? "Editing Active" : "Editing Active"}
+                </span>
+              )}
             </div>
 
-            {/* Clean Profile Photo Card — NO Copy Link / URL Input */}
+            {/* Profile Photo Card */}
             <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4 p-4 rounded-2xl bg-slate-50 border border-slate-200">
               <div className="w-20 h-20 rounded-2xl bg-sky-100 border border-sky-200 flex items-center justify-center overflow-hidden shrink-0 shadow-xs">
                 {avatarUrl ? (
@@ -725,21 +832,24 @@ export default function ClientDashboardClient({
                     ref={fileInputRef}
                     type="file"
                     accept="image/png,image/jpeg,image/webp"
+                    disabled={!isEditing}
                     onChange={handleAvatarFileChange}
                     className="hidden"
                   />
                   <button
                     type="button"
+                    disabled={!isEditing}
                     onClick={() => fileInputRef.current?.click()}
-                    className="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition"
+                    className="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition disabled:opacity-40 disabled:cursor-not-allowed"
                   >
                     📷 {isAm ? "ፎቶ ምረጥ / ቀይር" : "Choose / Change Photo"}
                   </button>
                   {avatarUrl && (
                     <button
                       type="button"
+                      disabled={!isEditing}
                       onClick={() => setAvatarUrl("")}
-                      className="px-3 py-2 rounded-xl bg-red-50 text-red-600 hover:bg-red-100 text-xs font-bold transition"
+                      className="px-3 py-2 rounded-xl bg-red-50 text-red-600 hover:bg-red-100 text-xs font-bold transition disabled:opacity-40 disabled:cursor-not-allowed"
                     >
                       {isAm ? "ፎቶ አጥፋ" : "Remove"}
                     </button>
@@ -747,8 +857,8 @@ export default function ClientDashboardClient({
                 </div>
                 <p className="text-[11px] text-slate-500">
                   {isAm
-                    ? "JPG, PNG ወይም WebP ፎቶ ይምረጡ (እስከ 1MB)"
-                    : "Choose a JPG, PNG, or WebP photo (max 1MB)"}
+                    ? "JPG, PNG ወይም WebP ፎቶ ይምረጡ (በራሱ ተመጥኖ ይቀመጣል)"
+                    : "Choose a JPG, PNG, or WebP photo (automatically resized)"}
                 </p>
               </div>
             </div>
@@ -762,10 +872,12 @@ export default function ClientDashboardClient({
                 <input
                   type="text"
                   required
+                  disabled={!isEditing}
+                  readOnly={!isEditing}
                   value={fullName}
                   onChange={(e) => setFullName(e.target.value)}
                   placeholder={isAm ? "ሙሉ ስምዎን ያስገቡ" : "Enter full name"}
-                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:ring-2 focus:ring-sky-500 outline-none"
+                  className={inputClass}
                 />
               </div>
 
@@ -776,15 +888,19 @@ export default function ClientDashboardClient({
                 <input
                   type="tel"
                   required
+                  disabled={!isEditing}
+                  readOnly={!isEditing}
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
-                  placeholder="0912345678 / +2519..."
-                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:ring-2 focus:ring-sky-500 outline-none"
+                  placeholder={
+                    isAm ? "0912345678 ወይም +2519..." : "0912345678 or +2519..."
+                  }
+                  className={inputClass}
                 />
               </div>
             </div>
 
-            {/* Email (Read-only) */}
+            {/* Email (Always Read-only) */}
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1">
                 {isAm ? "ኢሜይል (አይቀየርም)" : "Email Address"}
@@ -793,6 +909,7 @@ export default function ClientDashboardClient({
                 type="email"
                 value={customer.email}
                 disabled
+                readOnly
                 className="w-full rounded-xl border border-slate-200 bg-slate-100 px-3.5 py-2.5 text-sm text-slate-500 cursor-not-allowed"
               />
             </div>
@@ -805,10 +922,14 @@ export default function ClientDashboardClient({
                 </label>
                 <input
                   type="text"
+                  disabled={!isEditing}
+                  readOnly={!isEditing}
                   value={city}
                   onChange={(e) => setCity(e.target.value)}
-                  placeholder={isAm ? "ከተማ" : "City"}
-                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:ring-2 focus:ring-sky-500 outline-none"
+                  placeholder={
+                    isAm ? "ለምሳሌ፡ ቻግኒ / አዲስ አበባ" : "e.g. Chagni / Addis Ababa"
+                  }
+                  className={inputClass}
                 />
               </div>
 
@@ -818,10 +939,12 @@ export default function ClientDashboardClient({
                 </label>
                 <input
                   type="text"
+                  disabled={!isEditing}
+                  readOnly={!isEditing}
                   value={address}
                   onChange={(e) => setAddress(e.target.value)}
-                  placeholder={isAm ? "ቀበሌ / ሰፈር" : "Address"}
-                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:ring-2 focus:ring-sky-500 outline-none"
+                  placeholder={isAm ? "ቀበሌ / ሰፈር" : "Kebele / Street"}
+                  className={inputClass}
                 />
               </div>
             </div>
@@ -833,6 +956,8 @@ export default function ClientDashboardClient({
               </label>
               <textarea
                 rows={3}
+                disabled={!isEditing}
+                readOnly={!isEditing}
                 value={about}
                 onChange={(e) => setAbout(e.target.value)}
                 placeholder={
@@ -840,7 +965,7 @@ export default function ClientDashboardClient({
                     ? "ስለራስዎ ወይም ስለ ስራዎ የተወሰነ ነገር እዚህ ይጻፉ..."
                     : "Write a short note about yourself..."
                 }
-                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:ring-2 focus:ring-sky-500 outline-none"
+                className={inputClass}
               />
             </div>
 
@@ -856,19 +981,31 @@ export default function ClientDashboardClient({
               </p>
             )}
 
-            <button
-              type="submit"
-              disabled={saving}
-              className="px-6 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold transition disabled:opacity-50"
-            >
-              {saving
-                ? isAm
-                  ? "በማስቀመጥ ላይ..."
-                  : "Saving..."
-                : isAm
-                ? "💾 ለውጦችን አስቀምጥ"
-                : "💾 Save Changes"}
-            </button>
+            {isEditing && (
+              <div className="flex flex-wrap items-center gap-3 pt-1">
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="px-6 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs sm:text-sm font-bold transition disabled:opacity-50"
+                >
+                  {saving
+                    ? isAm
+                      ? "በማስቀመጥ ላይ..."
+                      : "Saving..."
+                    : isAm
+                    ? "💾 ለውጦችን አስቀምጥ"
+                    : "💾 Save Changes"}
+                </button>
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={handleCancelEditing}
+                  className="px-4 py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs sm:text-sm font-bold transition disabled:opacity-50"
+                >
+                  {isAm ? "ሰርዝ (Cancel)" : "Cancel"}
+                </button>
+              </div>
+            )}
           </form>
         )}
       </div>
