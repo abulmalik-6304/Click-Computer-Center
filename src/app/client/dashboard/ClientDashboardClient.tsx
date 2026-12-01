@@ -15,35 +15,6 @@ function isValidPhoneClient(phone: string): boolean {
   );
 }
 
-function compressAvatarDataUrl(file: File, maxSize = 240): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error("Failed to read file"));
-    reader.onload = () => {
-      const img = new Image();
-      img.onerror = () => reject(new Error("Invalid image"));
-      img.onload = () => {
-        const scale = Math.min(1, maxSize / Math.max(img.width, img.height));
-        const width = Math.max(1, Math.round(img.width * scale));
-        const height = Math.max(1, Math.round(img.height * scale));
-        const canvas = document.createElement("canvas");
-        canvas.width = width;
-        canvas.height = height;
-        const ctx = canvas.getContext("2d");
-        if (!ctx) {
-          reject(new Error("Canvas not available"));
-          return;
-        }
-        ctx.drawImage(img, 0, 0, width, height);
-        const compressed = canvas.toDataURL("image/jpeg", 0.72);
-        resolve(compressed);
-      };
-      img.src = String(reader.result || "");
-    };
-    reader.readAsDataURL(file);
-  });
-}
-
 export default function ClientDashboardClient({
   customer,
   orders,
@@ -69,6 +40,7 @@ export default function ClientDashboardClient({
   const [address, setAddress] = useState(customer.address || "");
   const [avatarUrl, setAvatarUrl] = useState(customer.avatarUrl || "");
   const [about, setAbout] = useState(customer.about || "");
+  const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -171,36 +143,55 @@ export default function ClientDashboardClient({
     if (!isEditing) return;
     const file = e.target.files?.[0];
     if (!file) return;
-    if (file.size > 3 * 1024 * 1024) {
+
+    if (file.size > 5 * 1024 * 1024) {
       setMessage(
         isAm
-          ? "❌ የፎቶ መጠን ከ 3MB ማለፍ የለበትም።"
-          : "❌ Photo size must be 3MB or less."
+          ? "❌ የፎቶ መጠን ከ 5MB ማለፍ የለበትም።"
+          : "❌ Photo size must be 5MB or less."
       );
+      if (fileInputRef.current) fileInputRef.current.value = "";
       return;
     }
 
+    setUploadingAvatar(true);
+    setMessage(
+      isAm ? "⏳ ፎቶ በመጫን ላይ..." : "⏳ Uploading profile photo..."
+    );
+
     try {
-      const compactDataUrl = await compressAvatarDataUrl(file, 240);
-      if (compactDataUrl.length > 45000) {
+      const formData = new FormData();
+      formData.append("file", file);
+
+      const res = await fetch("/api/client/avatar", {
+        method: "POST",
+        body: formData,
+      });
+      const data = await res.json();
+
+      if (!res.ok || !data.url) {
+        setMessage(
+          `❌ ${
+            data.error ||
+            (isAm ? "ፎቶውን መጫን አልተሳካም።" : "Failed to upload photo.")
+          }`
+        );
+      } else {
+        setAvatarUrl(data.url);
         setMessage(
           isAm
-            ? "❌ ፎቶው በጣም ዝርዝር ስለሆነ በትንሹ መቀመጥ አልቻለም፤ ሌላ ፎቶ ይምረጡ።"
-            : "❌ Image could not be compressed small enough. Choose another photo."
+            ? "✅ ፎቶው ተጭኗል፤ ለማስቀመጥ 'ለውጦችን አስቀምጥ' ይጫኑ።"
+            : "✅ Photo uploaded. Click 'Save Changes' to save to your profile."
         );
-        return;
       }
-      setAvatarUrl(compactDataUrl);
-      setMessage(
-        isAm
-          ? "✅ አዲስ የፕሮፋይል ፎቶ ተመርጧል፤ ለማስቀመጥ 'ለውጦችን አስቀምጥ' ይጫኑ።"
-          : "✅ New profile photo selected. Click 'Save Changes' to apply."
-      );
     } catch {
       setMessage(
-        isAm ? "❌ ፎቶውን ማዘጋጀት አልተሳካም።" : "❌ Failed to process photo."
+        isAm
+          ? "❌ ፎቶውን በመጫን ላይ የኔትወርክ ችግር አጋጥሟል።"
+          : "❌ Network error while uploading photo."
       );
     } finally {
+      setUploadingAvatar(false);
       if (fileInputRef.current) fileInputRef.current.value = "";
     }
   }
@@ -234,7 +225,7 @@ export default function ClientDashboardClient({
           phone: phone.trim(),
           city: city.trim(),
           address: address.trim(),
-          avatarUrl,
+          avatarUrl: avatarUrl.trim(),
           about: about.trim(),
         }),
       });
@@ -832,22 +823,28 @@ export default function ClientDashboardClient({
                     ref={fileInputRef}
                     type="file"
                     accept="image/png,image/jpeg,image/webp"
-                    disabled={!isEditing}
+                    disabled={!isEditing || uploadingAvatar}
                     onChange={handleAvatarFileChange}
                     className="hidden"
                   />
                   <button
                     type="button"
-                    disabled={!isEditing}
+                    disabled={!isEditing || uploadingAvatar}
                     onClick={() => fileInputRef.current?.click()}
                     className="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition disabled:opacity-40 disabled:cursor-not-allowed"
                   >
-                    📷 {isAm ? "ፎቶ ምረጥ / ቀይር" : "Choose / Change Photo"}
+                    {uploadingAvatar
+                      ? isAm
+                        ? "⏳ በመጫን ላይ..."
+                        : "⏳ Uploading..."
+                      : isAm
+                      ? "📷 ፎቶ ምረጥ / ቀይር"
+                      : "📷 Choose / Change Photo"}
                   </button>
                   {avatarUrl && (
                     <button
                       type="button"
-                      disabled={!isEditing}
+                      disabled={!isEditing || uploadingAvatar}
                       onClick={() => setAvatarUrl("")}
                       className="px-3 py-2 rounded-xl bg-red-50 text-red-600 hover:bg-red-100 text-xs font-bold transition disabled:opacity-40 disabled:cursor-not-allowed"
                     >
@@ -857,8 +854,8 @@ export default function ClientDashboardClient({
                 </div>
                 <p className="text-[11px] text-slate-500">
                   {isAm
-                    ? "JPG, PNG ወይም WebP ፎቶ ይምረጡ (በራሱ ተመጥኖ ይቀመጣል)"
-                    : "Choose a JPG, PNG, or WebP photo (automatically resized)"}
+                    ? "JPG, PNG ወይም WebP ፎቶ ይምረጡ (በቀጥታ ወደ storage ተጭኖ ሊንኩ ይቀመጣል)"
+                    : "Choose a JPG, PNG, or WebP photo (uploaded directly to storage)"}
                 </p>
               </div>
             </div>
@@ -974,6 +971,8 @@ export default function ClientDashboardClient({
                 className={`text-xs font-semibold p-3 rounded-xl border ${
                   message.startsWith("✅")
                     ? "bg-emerald-50 text-emerald-800 border-emerald-200"
+                    : message.startsWith("⏳")
+                    ? "bg-sky-50 text-sky-800 border-sky-200"
                     : "bg-red-50 text-red-800 border-red-200"
                 }`}
               >
@@ -985,7 +984,7 @@ export default function ClientDashboardClient({
               <div className="flex flex-wrap items-center gap-3 pt-1">
                 <button
                   type="submit"
-                  disabled={saving}
+                  disabled={saving || uploadingAvatar}
                   className="px-6 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs sm:text-sm font-bold transition disabled:opacity-50"
                 >
                   {saving
@@ -998,7 +997,7 @@ export default function ClientDashboardClient({
                 </button>
                 <button
                   type="button"
-                  disabled={saving}
+                  disabled={saving || uploadingAvatar}
                   onClick={handleCancelEditing}
                   className="px-4 py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs sm:text-sm font-bold transition disabled:opacity-50"
                 >
