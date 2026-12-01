@@ -62,10 +62,11 @@ export async function GET() {
 
           // Read Password_Hash safely even if header appears more than once
           let passwordHash = getRowField(r, "Password_Hash");
-          if (!passwordHash && Array.isArray(r._rawData) && Array.isArray(custSheet.headerValues)) {
+          const rawCells: unknown[] | undefined = (r as any)._rawData;
+          if (!passwordHash && Array.isArray(rawCells) && Array.isArray(custSheet.headerValues)) {
             custSheet.headerValues.forEach((h, colIdx) => {
               if (String(h || "").trim().toLowerCase() === "password_hash") {
-                const cellVal = String(r._rawData[colIdx] || "").trim();
+                const cellVal = String(rawCells[colIdx] ?? "").trim();
                 if (cellVal) passwordHash = cellVal;
               }
             });
@@ -189,10 +190,12 @@ export async function POST(req: NextRequest) {
     row.set("Reset_Token", otp);
     await row.save();
 
+    const targetLabel = getRowField(row, "Email", "Full_Name") || "Client";
+
     return NextResponse.json({
       ok: true,
       otp,
-      message: `OTP ${otp} generated for ${getRowField(r, "Email", "Full_Name")}`,
+      message: `OTP ${otp} generated for ${targetLabel}`,
     });
   } catch (e: any) {
     return NextResponse.json({ error: e.message }, { status: 500 });
