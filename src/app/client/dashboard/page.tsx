@@ -56,47 +56,117 @@ export default async function ClientDashboardPage() {
   const emailLower = customerData.email.toLowerCase();
   const phoneClean = customerData.phone.replace(/\s+/g, "");
 
-  let orders: any[] = [];
+  // 1. Digital Orders from Digital_Orders_TBL (with Download_Token, Status, Notes)
+  let digitalOrders: any[] = [];
+  try {
+    const digOrderSheet = await getSheet("Digital_Orders_TBL");
+    const rows = await digOrderSheet.getRows();
+    digitalOrders = rows
+      .filter((r) => {
+        const rEmail = String(r.get("Customer_Email") || "")
+          .trim()
+          .toLowerCase();
+        const rPhone = String(r.get("Customer_Phone") || "").replace(
+          /\s+/g,
+          ""
+        );
+        return (
+          (emailLower && rEmail === emailLower) ||
+          (phoneClean && rPhone && rPhone === phoneClean)
+        );
+      })
+      .map((r, idx) => {
+        const statusRaw = String(r.get("Status") || "pending").trim();
+        const statusLower = statusRaw.toLowerCase();
+        const token = String(r.get("Download_Token") || "").trim();
+        const downloadCount = Number(r.get("Download_Count") || 0);
+        const downloadLimit = Number(r.get("Download_Limit") || 0);
+        const canDownload =
+          statusLower === "approved" &&
+          Boolean(token) &&
+          (downloadLimit <= 0 || downloadCount < downloadLimit);
+
+        return {
+          id: String(r.get("Order_ID") || `DIG-ORD-${idx + 1}`),
+          productId: String(r.get("Product_ID") || ""),
+          itemName: String(r.get("Product_Title") || "Digital Product"),
+          type: "Digital",
+          amount: Number(r.get("Payment_Amount") || r.get("Price") || 0),
+          paymentMethod: String(r.get("Payment_Method") || ""),
+          paymentReference: String(r.get("Payment_Reference") || ""),
+          status: statusRaw,
+          statusLower,
+          downloadToken: token,
+          downloadUrl: canDownload
+            ? `/api/digital-orders/download?token=${encodeURIComponent(token)}`
+            : "",
+          downloadCount,
+          downloadLimit,
+          date: String(r.get("Created_At") || r.get("Approved_At") || ""),
+          notes: String(r.get("Notes") || ""),
+        };
+      })
+      .reverse();
+  } catch {
+    digitalOrders = [];
+  }
+
+  // 2. Other Orders / Payments from SHEETS.PAYMENTS
+  let otherOrders: any[] = [];
   try {
     const paySheet = await getSheet(SHEETS.PAYMENTS);
     const rows = await paySheet.getRows();
-    orders = rows
+    otherOrders = rows
       .filter((r) => {
-        const rEmail = String(r.get("Email") || r.get("Customer_Email") || "")
+        const rEmail = String(
+          r.get("Email") || r.get("Customer_Email") || ""
+        )
           .trim()
           .toLowerCase();
         const rCustId = String(r.get("Customer_ID") || "").trim();
-        const rPhone = String(r.get("Phone") || r.get("Customer_Phone") || "")
-          .replace(/\s+/g, "");
+        const rPhone = String(
+          r.get("Phone") || r.get("Customer_Phone") || ""
+        ).replace(/\s+/g, "");
         return (
           (rCustId && rCustId === customerData.customerId) ||
           (rEmail && rEmail === emailLower) ||
           (phoneClean && rPhone && rPhone === phoneClean)
         );
       })
-      .map((r, idx) => ({
-        id: String(
-          r.get("Payment_ID") || r.get("Order_ID") || `ORD-${idx + 1}`
-        ),
-        itemName: String(
-          r.get("Item_Name") ||
-            r.get("Product_Name") ||
-            r.get("Description") ||
-            "Order"
-        ),
-        type: String(r.get("Type") || r.get("Order_Type") || "Digital"),
-        amount: Number(r.get("Amount") || r.get("Total") || 0),
-        status: String(r.get("Status") || "Pending"),
-        receiptUrl: String(r.get("Receipt_URL") || r.get("Proof_URL") || ""),
-        downloadUrl: String(r.get("Download_URL") || r.get("File_URL") || ""),
-        date: String(r.get("Date") || r.get("Created_At") || ""),
-        notes: String(r.get("Notes") || ""),
-      }))
+      .map((r, idx) => {
+        const statusRaw = String(r.get("Status") || "Pending").trim();
+        return {
+          id: String(
+            r.get("Payment_ID") || r.get("Order_ID") || `ORD-${idx + 1}`
+          ),
+          itemName: String(
+            r.get("Item_Name") ||
+              r.get("Product_Name") ||
+              r.get("Description") ||
+              "Order"
+          ),
+          type: String(r.get("Type") || r.get("Order_Type") || "Order"),
+          amount: Number(r.get("Amount") || r.get("Total") || 0),
+          status: statusRaw,
+          statusLower: statusRaw.toLowerCase(),
+          receiptUrl: String(
+            r.get("Receipt_URL") || r.get("Proof_URL") || ""
+          ),
+          downloadUrl: String(
+            r.get("Download_URL") || r.get("File_URL") || ""
+          ),
+          date: String(r.get("Date") || r.get("Created_At") || ""),
+          notes: String(r.get("Notes") || ""),
+        };
+      })
       .reverse();
   } catch {
-    orders = [];
+    otherOrders = [];
   }
 
+  const orders = [...digitalOrders, ...otherOrders];
+
+  // 3. Courses from Web_Courses_TBL
   let courses: any[] = [];
   try {
     const courseSheet = await getSheet(SHEETS.WEB_COURSES);
@@ -124,6 +194,7 @@ export default async function ClientDashboardPage() {
     courses = [];
   }
 
+  // 4. Enrollments / Course Registrations from SHEETS.TRAINING
   let enrollments: any[] = [];
   try {
     const trainSheet = await getSheet(SHEETS.TRAINING);
@@ -142,9 +213,18 @@ export default async function ClientDashboardPage() {
         courseName: String(r.get("Course_Name") || r.get("Course") || ""),
         status: String(r.get("Status") || "Enrolled"),
         schedule: String(r.get("Schedule") || r.get("Batch") || ""),
+        feePaid: Number(
+          r.get("Fee_Paid") ||
+            r.get("Paid_Amount") ||
+            r.get("Amount_Paid") ||
+            r.get("Amount") ||
+            0
+        ),
         paymentStatus: String(r.get("Payment_Status") || "Pending"),
+        date: String(r.get("Date") || r.get("Created_At") || ""),
         notes: String(r.get("Notes") || ""),
-      }));
+      }))
+      .reverse();
   } catch {
     enrollments = [];
   }
