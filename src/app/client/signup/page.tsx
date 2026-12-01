@@ -16,6 +16,7 @@ function ClientSignupForm() {
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [phone, setPhone] = useState("");
   const [address, setAddress] = useState("");
   const [city, setCity] = useState("");
@@ -153,15 +154,42 @@ function ClientSignupForm() {
             <label className="block text-xs font-bold text-slate-700 mb-1">
               {isAm ? "የይለፍ ቃል *" : "Password *"}
             </label>
-            <input
-              type="password"
-              required
-              minLength={6}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder={isAm ? "ቢያንስ 6 ፊደላት ወይም ቁጥሮች" : "At least 6 characters"}
-              className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:ring-2 focus:ring-sky-500 outline-none"
-            />
+            <div className="relative">
+              <input
+                type={showPassword ? "text" : "password"}
+                required
+                minLength={6}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder={isAm ? "ቢያንስ 6 ፊደላት ወይም ቁጥሮች" : "At least 6 characters"}
+                className="w-full rounded-xl border border-slate-300 pl-3.5 pr-11 py-2.5 text-sm focus:ring-2 focus:ring-sky-500 outline-none"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword((prev) => !prev)}
+                aria-label={
+                  showPassword
+                    ? isAm
+                      ? "የይለፍ ቃል ደብቅ"
+                      : "Hide password"
+                    : isAm
+                    ? "የይለፍ ቃል አሳይ"
+                    : "Show password"
+                }
+                title={
+                  showPassword
+                    ? isAm
+                      ? "ደብቅ"
+                      : "Hide password"
+                    : isAm
+                    ? "አሳይ"
+                    : "Show password"
+                }
+                className="absolute inset-y-0 right-0 px-3 flex items-center text-slate-500 hover:text-slate-800 transition"
+              >
+                {showPassword ? "🙈" : "👁️"}
+              </button>
+            </div>
           </div>
 
           {error && (
