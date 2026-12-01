@@ -3,6 +3,9 @@
 
 import { useMemo, useState } from "react";
 import ProductCard from "@/components/public/ProductCard";
+import WebProductDetailModal, {
+  WebStoreProduct,
+} from "@/components/store/WebProductDetailModal";
 
 interface WebProduct {
   id: string;
@@ -12,19 +15,28 @@ interface WebProduct {
   description: string;
   image: string;
   category: string;
+  code?: string;
+  unitType?: string;
   stock: number;
   featured: boolean;
+  displayOrder?: number;
+  addedAt?: string;
 }
 
 export default function StoreClient({
   initialProducts,
   categories,
+  whatsappNumber = "",
 }: {
   initialProducts: WebProduct[];
   categories: string[];
+  whatsappNumber?: string;
 }) {
   const [search, setSearch] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("all");
+  const [selectedProduct, setSelectedProduct] = useState<WebProduct | null>(
+    null
+  );
 
   const filtered = useMemo(() => {
     const q = search.toLowerCase().trim();
@@ -32,13 +44,34 @@ export default function StoreClient({
       const matchQ =
         !q ||
         p.name.toLowerCase().includes(q) ||
-        p.description.toLowerCase().includes(q);
+        p.description.toLowerCase().includes(q) ||
+        (p.code || "").toLowerCase().includes(q);
       const matchCat =
         categoryFilter === "all" ||
         p.category.toLowerCase() === categoryFilter.toLowerCase();
       return matchQ && matchCat;
     });
   }, [initialProducts, search, categoryFilter]);
+
+  const modalProduct: WebStoreProduct | null = useMemo(() => {
+    if (!selectedProduct) return null;
+    return {
+      webProductId: selectedProduct.id,
+      itemId: selectedProduct.itemId,
+      displayName: selectedProduct.name,
+      displayPrice: selectedProduct.price,
+      showOnWeb: true,
+      featured: selectedProduct.featured,
+      webDescription: selectedProduct.description,
+      webImage: selectedProduct.image,
+      displayOrder: selectedProduct.displayOrder ?? 999,
+      addedAt: selectedProduct.addedAt ?? "",
+      category: selectedProduct.category,
+      itemCode: selectedProduct.code,
+      stock: selectedProduct.stock,
+      unitType: selectedProduct.unitType,
+    };
+  }, [selectedProduct]);
 
   return (
     <main className="min-h-screen bg-slate-50">
@@ -47,7 +80,8 @@ export default function StoreClient({
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <h1 className="text-3xl sm:text-4xl font-bold">🛒 Store</h1>
           <p className="mt-2 text-slate-300">
-            Browse our selection of quality products
+            Browse our selection of quality products — tap any item for details
+            and WhatsApp ordering
           </p>
         </div>
       </div>
@@ -64,6 +98,7 @@ export default function StoreClient({
           />
           <div className="flex flex-wrap gap-2">
             <button
+              type="button"
               onClick={() => setCategoryFilter("all")}
               className={`px-3 py-1.5 rounded-lg text-xs font-medium ${
                 categoryFilter === "all"
@@ -75,6 +110,7 @@ export default function StoreClient({
             </button>
             {categories.map((cat) => (
               <button
+                type="button"
                 key={cat}
                 onClick={() => setCategoryFilter(cat)}
                 className={`px-3 py-1.5 rounded-lg text-xs font-medium ${
@@ -98,11 +134,35 @@ export default function StoreClient({
         ) : (
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
             {filtered.map((p) => (
-              <ProductCard key={p.id} product={p} />
+              <div
+                key={p.id}
+                role="button"
+                tabIndex={0}
+                onClick={() => setSelectedProduct(p)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    setSelectedProduct(p);
+                  }
+                }}
+                className="cursor-pointer rounded-2xl focus:outline-none focus:ring-2 focus:ring-emerald-500"
+              >
+                <ProductCard product={p} />
+              </div>
             ))}
           </div>
         )}
       </div>
+
+      {modalProduct && (
+        <WebProductDetailModal
+          product={modalProduct}
+          whatsappNumber={
+            whatsappNumber || process.env.NEXT_PUBLIC_WHATSAPP_NUMBER || ""
+          }
+          onClose={() => setSelectedProduct(null)}
+        />
+      )}
     </main>
   );
 }
