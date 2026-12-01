@@ -8,7 +8,8 @@ import MiniSparkline from "@/components/admin/dashboard/MiniSparkline";
 import ActivityFeed from "@/components/admin/dashboard/ActivityFeed";
 import QuickActions from "@/components/admin/dashboard/QuickActions";
 import LiveClock from "@/components/admin/dashboard/LiveClock";
-import OnlineStaff from "@/components/admin/dashboard/OnlineStaff"; // ✅ አዲስ ኢምፖርት
+import OnlineStaff from "@/components/admin/dashboard/OnlineStaff";
+import ClientActivityAdminCard from "@/components/admin/ClientActivityAdminCard";
 
 const REFRESH_MS = 30_000;
 
@@ -40,7 +41,7 @@ interface LiveData {
     lowStock: number;
     outOfStock: number;
     totalValue: number;
-  }; // ✅ አዲስ
+  };
   recentSales: {
     id: string;
     invoiceNo: string;
@@ -162,7 +163,7 @@ export default function DashboardClient({ initialData }: { initialData: LiveData
         />
       </div>
 
-      {/* ✅ Inventory Stats */}
+      {/* Inventory Stats */}
       {data.inventoryStats && (
         <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <InvStat
@@ -245,6 +246,9 @@ export default function DashboardClient({ initialData }: { initialData: LiveData
           )}
         </div>
       </div>
+
+      {/* Students, Course Enrollments, Digital Orders & Client Profiles */}
+      <ClientActivityAdminCard />
     </div>
   );
 }
