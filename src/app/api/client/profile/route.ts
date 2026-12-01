@@ -9,40 +9,13 @@ import { getSheet, SHEETS } from "@/lib/google-sheets";
 
 function isValidPhone(phone: string): boolean {
   const cleaned = phone.replace(/[\s\-()]/g, "");
-  // Accepts Ethiopian (+2519..., 09..., +2517..., 07...) or international 8-15 digits
   return /^(\+?251|0)?[79]\d{8}$/.test(cleaned) || /^\+?\d{8,15}$/.test(cleaned);
 }
 
-function isValidAvatarInput(avatarUrl: string): { ok: boolean; error?: string } {
-  if (!avatarUrl) return { ok: true };
-
-  // Prevent storing huge base64 data URLs directly inside Google Sheets cells
-  if (avatarUrl.startsWith("data:image/")) {
-    return {
-      ok: false,
-      error:
-        "Please provide a direct image link (https://...) or upload to storage rather than pasting a raw base64 string. / እባክዎ የፎቶ ሊንክ (https://...) ያስገቡ።",
-    };
-  }
-
-  if (avatarUrl.length > 2000) {
-    return {
-      ok: false,
-      error: "Avatar URL is too long. / የፎቶ ሊንኩ በጣም ረጅም ነው።",
-    };
-  }
-
-  const isHttpUrl = /^https?:\/\/.+/i.test(avatarUrl);
-  const isRelativePath = avatarUrl.startsWith("/");
-  if (!isHttpUrl && !isRelativePath) {
-    return {
-      ok: false,
-      error:
-        "Invalid photo URL. Use a valid link starting with https:// or /. / ትክክለኛ የፎቶ ሊንክ (https://...) ያስገቡ።",
-    };
-  }
-
-  return { ok: true };
+function isSafeAvatarUrl(url: string): boolean {
+  if (!url) return true;
+  if (url.startsWith("data:image/")) return false;
+  return /^https?:\/\/.+/i.test(url) || url.startsWith("/");
 }
 
 export async function PATCH(req: Request) {
@@ -77,9 +50,14 @@ export async function PATCH(req: Request) {
       );
     }
 
-    const avatarCheck = isValidAvatarInput(avatarUrl);
-    if (!avatarCheck.ok) {
-      return NextResponse.json({ error: avatarCheck.error }, { status: 400 });
+    if (!isSafeAvatarUrl(avatarUrl)) {
+      return NextResponse.json(
+        {
+          error:
+            "Please upload a photo so a valid https:// link is saved / እባክዎ ፎቶውን ይስቀሉ።",
+        },
+        { status: 400 }
+      );
     }
 
     const sheet = await getSheet(SHEETS.WEB_CUSTOMERS);
@@ -91,6 +69,21 @@ export async function PATCH(req: Request) {
     }
 
     await sheet.loadHeaderRow();
+    let headers = (sheet.headerValues || []).map((h) => String(h || "").trim());
+
+    const hasAvatarCol = headers.some((h) => h.toLowerCase() === "avatar_url");
+    const hasAboutCol = headers.some((h) => h.toLowerCase() === "about");
+
+    const missingHeaders: string[] = [];
+    if (!hasAvatarCol) missingHeaders.push("Avatar_URL");
+    if (!hasAboutCol) missingHeaders.push("About");
+
+    if (missingHeaders.length > 0) {
+      await sheet.setHeaderRow([...headers, ...missingHeaders]);
+      await sheet.loadHeaderRow();
+      headers = (sheet.headerValues || []).map((h) => String(h || "").trim());
+    }
+
     const rows = await sheet.getRows();
     const row = rows.find(
       (r) =>
@@ -111,14 +104,10 @@ export async function PATCH(req: Request) {
     row.set("City", city);
     row.set("Address", address);
 
-    const headers = (sheet.headerValues || []).map((h) => String(h || "").trim());
-    const hasAvatarCol = headers.some((h) => h.toLowerCase() === "avatar_url");
-    const hasAboutCol = headers.some((h) => h.toLowerCase() === "about");
-
-    if (hasAvatarCol) {
+    if (headers.some((h) => h.toLowerCase() === "avatar_url")) {
       row.set("Avatar_URL", avatarUrl);
     }
-    if (hasAboutCol) {
+    if (headers.some((h) => h.toLowerCase() === "about")) {
       row.set("About", about);
     }
 
@@ -141,12 +130,8 @@ export async function PATCH(req: Request) {
         phone,
         city,
         address,
-        avatarUrl: hasAvatarCol ? avatarUrl : "",
-        about: hasAboutCol ? about : "",
-      },
-      warnings: {
-        missingAvatarColumn: !hasAvatarCol,
-        missingAboutColumn: !hasAboutCol,
+        avatarUrl,
+        about,
       },
     });
 
