@@ -9,34 +9,68 @@ import ProductSidebar from "@/components/public/ProductSidebar";
 import Link from "next/link";
 import { BUSINESS_INFO, HOMEPAGE_STATS } from "@/lib/public-constants";
 import { getSheet, SHEETS } from "@/lib/google-sheets";
+import { toDriveImageUrl } from "@/lib/drive-url";
 
 export const revalidate = 60;
 export const dynamic = "force-dynamic";
 
+interface DigitalPromoBanner {
+  title: string;
+  imageUrl: string;
+  linkUrl: string;
+  active: boolean;
+}
+
 async function getHomeData() {
   try {
-    // 1. Posters
+    // 1. Posters + Separate Digital Promo GIF
     let posters: any[] = [];
+    let digitalPromo: DigitalPromoBanner | null = null;
+
     try {
       const posterSheet = await getSheet("Home_Posters_TBL");
       const pRows = await posterSheet.getRows();
-      posters = pRows
-        .map((r) => {
-          const o = r.toObject() as any;
-          return {
-            id: String(o.Poster_ID || ""),
-            title: String(o.Title || ""),
-            subtitle: String(o.Subtitle || ""),
-            imageUrl: String(o.Image_Url || ""),
-            linkUrl: String(o.Link_Url || "/store"),
-            active: String(o.Active || "TRUE").toUpperCase() === "TRUE",
-            displayOrder: Number(o.Display_Order || 1),
-          };
-        })
-        .filter((p) => p.imageUrl && p.active)
+
+      const allMapped = pRows.map((r) => {
+        const o = r.toObject() as any;
+        return {
+          id: String(o.Poster_ID || "").trim(),
+          title: String(o.Title || "").trim(),
+          subtitle: String(o.Subtitle || "").trim(),
+          imageUrl: String(o.Image_Url || "").trim(),
+          linkUrl: String(o.Link_Url || "/store/digital").trim(),
+          active: String(o.Active ?? "TRUE").toUpperCase() !== "FALSE",
+          displayOrder: Number(o.Display_Order || 1),
+        };
+      });
+
+      const promoRow = allMapped.find(
+        (p) =>
+          p.id.toUpperCase() === "DIGITAL_PROMO_GIF" ||
+          p.title.toUpperCase() === "DIGITAL_PROMO_GIF"
+      );
+
+      if (promoRow && promoRow.active && promoRow.imageUrl) {
+        digitalPromo = {
+          title: promoRow.title || "Digital Store Promo",
+          imageUrl: toDriveImageUrl(promoRow.imageUrl),
+          linkUrl: promoRow.linkUrl || "/store/digital",
+          active: true,
+        };
+      }
+
+      posters = allMapped
+        .filter(
+          (p) =>
+            p.id.toUpperCase() !== "DIGITAL_PROMO_GIF" &&
+            p.title.toUpperCase() !== "DIGITAL_PROMO_GIF" &&
+            p.imageUrl &&
+            p.active
+        )
         .sort((a, b) => a.displayOrder - b.displayOrder);
     } catch {
       posters = [];
+      digitalPromo = null;
     }
 
     // 2. Digital Products (active & showOnWeb)
@@ -105,14 +139,14 @@ async function getHomeData() {
       physical = [];
     }
 
-    return { posters, digital, physical };
+    return { posters, digitalPromo, digital, physical };
   } catch {
-    return { posters: [], digital: [], physical: [] };
+    return { posters: [], digitalPromo: null, digital: [], physical: [] };
   }
 }
 
 export default async function HomePage() {
-  const { posters, digital, physical } = await getHomeData();
+  const { posters, digitalPromo, digital, physical } = await getHomeData();
 
   return (
     <LanguageProvider>
@@ -159,6 +193,27 @@ export default async function HomePage() {
           </div>
         </div>
       </section>
+
+      {/* BOTTOM PROMO GIF BANNER (Only when Active in Admin) */}
+      {digitalPromo?.active && digitalPromo.imageUrl && (
+        <section className="bg-slate-50 py-8 border-t border-slate-200/70">
+          <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8">
+            <Link
+              href={digitalPromo.linkUrl || "/store/digital"}
+              className="block relative rounded-2xl overflow-hidden border border-slate-200 bg-slate-900 shadow-md group"
+            >
+              <img
+                src={digitalPromo.imageUrl}
+                alt={digitalPromo.title || "Digital Store Promotion"}
+                className="w-full h-36 sm:h-48 object-cover group-hover:scale-[1.01] transition-transform duration-300"
+              />
+              <span className="absolute top-2.5 right-2.5 px-2.5 py-0.5 rounded-full bg-black/65 backdrop-blur-sm text-[11px] font-bold text-amber-300 border border-white/15">
+                ✨ PROMO
+              </span>
+            </Link>
+          </div>
+        </section>
+      )}
 
       {/* CTA */}
       <section className="bg-gradient-to-r from-sky-700 via-blue-800 to-slate-950 py-14">
