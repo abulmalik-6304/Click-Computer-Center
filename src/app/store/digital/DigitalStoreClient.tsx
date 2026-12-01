@@ -2,17 +2,21 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { useLanguage } from "@/components/public/LanguageProvider";
 import DigitalProductsGrid from "@/components/public/DigitalProductsGrid";
+import { toDriveImageUrl } from "@/lib/drive-url";
 
 export default function DigitalStoreClient({
   initialProducts,
   categories,
   promoGifUrl,
+  promoLinkUrl = "/store/digital",
 }: {
   initialProducts: any[];
   categories: string[];
   promoGifUrl?: string;
+  promoLinkUrl?: string;
 }) {
   const { t } = useLanguage();
   const [search, setSearch] = useState("");
@@ -20,10 +24,13 @@ export default function DigitalStoreClient({
   const [, setActiveProduct] = useState<any>(null);
   const [gifFailed, setGifFailed] = useState(false);
 
-  const activePromoGif =
-    promoGifUrl ||
-    process.env.NEXT_PUBLIC_DIGITAL_PROMO_GIF ||
-    "/digital-promo.gif";
+  const isPromoDisabled = promoGifUrl === "";
+  const rawPromoUrl =
+    promoGifUrl !== undefined
+      ? promoGifUrl
+      : process.env.NEXT_PUBLIC_DIGITAL_PROMO_GIF || "/digital-promo.gif";
+
+  const activePromoGif = rawPromoUrl ? toDriveImageUrl(rawPromoUrl) : "";
 
   useEffect(() => {
     function handleOpen(e: any) {
@@ -66,35 +73,24 @@ export default function DigitalStoreClient({
             </div>
 
             {/* Right Side: Promo GIF Display Slot */}
-            <div className="w-full max-w-md lg:w-[420px] shrink-0">
-              {!gifFailed ? (
-                <div className="relative rounded-2xl overflow-hidden border border-white/15 bg-slate-950/60 shadow-2xl">
+            {!isPromoDisabled && activePromoGif && !gifFailed && (
+              <div className="w-full max-w-md lg:w-[420px] shrink-0">
+                <Link
+                  href={promoLinkUrl || "/store/digital"}
+                  className="block relative rounded-2xl overflow-hidden border border-white/15 bg-slate-950/60 shadow-2xl group"
+                >
                   <img
                     src={activePromoGif}
                     alt="Digital Store Promotion"
-                    className="w-full h-36 sm:h-44 object-cover"
+                    className="w-full h-36 sm:h-44 object-cover group-hover:scale-[1.02] transition-transform duration-300"
                     onError={() => setGifFailed(true)}
                   />
                   <span className="absolute top-2 right-2 px-2 py-0.5 rounded-md bg-black/60 backdrop-blur-sm text-[10px] font-bold text-amber-300 border border-white/10">
                     ✨ PROMO
                   </span>
-                </div>
-              ) : (
-                <div className="rounded-2xl border border-dashed border-emerald-400/35 bg-white/5 backdrop-blur-sm p-5 text-center">
-                  <div className="text-3xl mb-1.5 animate-bounce">🎬</div>
-                  <p className="text-xs font-bold text-emerald-300">
-                    Promo GIF Banner Space
-                  </p>
-                  <p className="text-[11px] text-slate-300 mt-1">
-                    የማስታወቂያ GIF ፋይልዎን{" "}
-                    <code className="px-1.5 py-0.5 rounded bg-black/40 text-amber-300">
-                      public/digital-promo.gif
-                    </code>{" "}
-                    ላይ ሲያስቀምጡ እዚህ ይታያል።
-                  </p>
-                </div>
-              )}
-            </div>
+                </Link>
+              </div>
+            )}
           </div>
         </div>
       </div>
