@@ -27,6 +27,8 @@ export default function InventoryClient({
 }) {
   const router = useRouter();
   const [items, setItems] = useState(initialItems);
+  const [webItemIds, setWebItemIds] = useState<string[]>([]);
+  const [webBusyId, setWebBusyId] = useState<string | null>(null);
   const [q, setQ] = useState("");
   const [filter, setFilter] = useState<"all" | "low" | "out">("all");
   const [view, setView] = useState<"cards" | "table">("cards");
@@ -37,7 +39,6 @@ export default function InventoryClient({
   const [error, setError] = useState("");
   const [refreshing, setRefreshing] = useState(false);
 
-  // ✅ Refs for cleanup
   const isMountedRef = useRef(true);
   const abortRef = useRef<AbortController | null>(null);
   const refreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -50,12 +51,25 @@ export default function InventoryClient({
       : ["owner", "manager"].includes(userRole);
   const canSell = ["owner", "manager", "employee", "staff"].includes(userRole);
 
-  // ✅ Stable refresh with useCallback
+  const loadWebStatus = useCallback(async () => {
+    try {
+      const res = await fetch("/api/admin/inventory/add-to-web", {
+        cache: "no-store",
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (isMountedRef.current && Array.isArray(data.webItemIds)) {
+        setWebItemIds(data.webItemIds);
+      }
+    } catch {
+      /* ignore */
+    }
+  }, []);
+
   const refresh = useCallback(async () => {
     if (!isMountedRef.current) return;
     if (refreshingRef.current) return;
 
-    // Cancel previous request
     if (abortRef.current) {
       abortRef.current.abort();
     }
@@ -67,12 +81,14 @@ export default function InventoryClient({
     setError("");
 
     try {
-      const res = await fetch("/api/inventory/refresh", {
-        cache: "no-store",
-        signal: controller.signal,
-      });
+      const [res] = await Promise.all([
+        fetch("/api/inventory/refresh", {
+          cache: "no-store",
+          signal: controller.signal,
+        }),
+        loadWebStatus(),
+      ]);
 
-      // ✅ Handle HTTP errors
       if (!res.ok) {
         throw new Error(`HTTP ${res.status}`);
       }
@@ -87,7 +103,6 @@ export default function InventoryClient({
         setError(data.error);
       }
     } catch (e: any) {
-      // ✅ Ignore aborts
       if (e.name === "AbortError") return;
 
       console.error("Refresh error:", e);
@@ -100,11 +115,11 @@ export default function InventoryClient({
         setRefreshing(false);
       }
     }
-  }, []);
+  }, [loadWebStatus]);
 
-  // ✅ Debounced focus refresh
   useEffect(() => {
     isMountedRef.current = true;
+    loadWebStatus();
 
     const handleFocus = () => {
       if (refreshTimerRef.current) return;
@@ -127,7 +142,64 @@ export default function InventoryClient({
         abortRef.current.abort();
       }
     };
-  }, [refresh]);
+  }, [refresh, loadWebStatus]);
+
+  async function handleAddToWeb(item: InventoryItem) {
+    if (!confirm(`Add "${item.name}" to public website?`)) return;
+    setWebBusyId(item.id);
+    try {
+      const res = await fetch("/api/admin/inventory/add-to-web", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          itemId: item.id,
+          displayPrice: item.sellingPrice,
+          displayName: item.name,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        alert(data.error || "Failed to add to website");
+        return;
+      }
+      setWebItemIds((prev) => (prev.includes(item.id) ? prev : [...prev, item.id]));
+      alert("✅ Added to website!");
+    } catch (e: any) {
+      alert(e?.message || "Failed to add to website");
+    } finally {
+      setWebBusyId(null);
+    }
+  }
+
+  async function handleRemoveFromWeb(item: InventoryItem) {
+    if (
+      !confirm(
+        `Remove "${item.name}" from public website? It will no longer appear on the store page.`
+      )
+    ) {
+      return;
+    }
+    setWebBusyId(item.id);
+    try {
+      const res = await fetch(
+        `/api/admin/inventory/add-to-web?itemId=${encodeURIComponent(item.id)}`,
+        {
+          method: "DELETE",
+        }
+      );
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        alert(data.error || "Failed to remove from website");
+        return;
+      }
+      setWebItemIds((prev) => prev.filter((id) => id !== item.id));
+      alert("🚫 Removed from website!");
+    } catch (e: any) {
+      alert(e?.message || "Failed to remove from website");
+    } finally {
+      setWebBusyId(null);
+    }
+  }
 
   const filtered = useMemo(() => {
     let out = items;
@@ -145,7 +217,6 @@ export default function InventoryClient({
     return out;
   }, [items, q, filter]);
 
-  // ✅ Null-safe stats value
   const stats = {
     total: items.length,
     low: items.filter((i) => getStockStatus(i) === "low").length,
@@ -165,7 +236,6 @@ export default function InventoryClient({
 
   return (
     <div className="p-4 sm:p-6 lg:p-10 space-y-6">
-      {/* Error banner */}
       {error && (
         <div className="p-3 bg-red-50 border border-red-200 rounded-lg">
           <p className="text-sm text-red-700">⚠️ {error}</p>
@@ -181,14 +251,14 @@ export default function InventoryClient({
         </div>
       )}
 
-      {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h1 className="text-2xl sm:text-3xl font-bold text-slate-900">
             📦 Inventory
           </h1>
           <p className="text-sm text-slate-500 mt-1">
-            {stats.total} items · {stats.low} low · {stats.out} out
+            {stats.total} items · {stats.low} low · {stats.out} out ·{" "}
+            {webItemIds.length} on web
             {refreshing && " · 🔄 refreshing…"}
           </p>
         </div>
@@ -219,7 +289,6 @@ export default function InventoryClient({
         </div>
       </div>
 
-      {/* Stats */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <StatCard label="Total Items" value={stats.total} color="slate" />
         <StatCard label="Low Stock" value={stats.low} color="orange" />
@@ -233,10 +302,8 @@ export default function InventoryClient({
         )}
       </div>
 
-      {/* Activity Panel */}
       {showActivity && isOwner && <ActivityPanel />}
 
-      {/* Filter Bar */}
       <div className="bg-white p-4 rounded-2xl border border-slate-200 space-y-3">
         <div className="flex flex-col sm:flex-row gap-3">
           <input
@@ -285,7 +352,6 @@ export default function InventoryClient({
         </div>
       </div>
 
-      {/* Content */}
       {filtered.length === 0 ? (
         <div className="bg-white rounded-2xl border border-slate-200 p-12 text-center">
           <p className="text-4xl mb-3">📦</p>
@@ -297,6 +363,8 @@ export default function InventoryClient({
             <ItemCard
               key={item.id}
               item={item}
+              isOnWeb={webItemIds.includes(item.id)}
+              webBusy={webBusyId === item.id}
               canEdit={canEdit}
               canSell={canSell}
               onClick={() => setDetailId(item.id)}
@@ -309,6 +377,8 @@ export default function InventoryClient({
                 setActive(item);
                 setModal("stock-in");
               }}
+              onAddToWeb={() => handleAddToWeb(item)}
+              onRemoveFromWeb={() => handleRemoveFromWeb(item)}
             />
           ))}
         </div>
@@ -322,7 +392,6 @@ export default function InventoryClient({
         />
       )}
 
-      {/* Modals */}
       {modal === "add" && (
         <ItemFormModal
           mode="add"
@@ -374,23 +443,30 @@ export default function InventoryClient({
   );
 }
 
-// ─── Item Card ───
 function ItemCard({
   item,
+  isOnWeb,
+  webBusy,
   canEdit,
   canSell,
   onClick,
   onSell,
   onEdit,
   onStockIn,
+  onAddToWeb,
+  onRemoveFromWeb,
 }: {
   item: InventoryItem;
+  isOnWeb: boolean;
+  webBusy: boolean;
   canEdit: boolean;
   canSell: boolean;
   onClick: () => void;
   onSell: () => void;
   onEdit: () => void;
   onStockIn: () => void;
+  onAddToWeb: () => void;
+  onRemoveFromWeb: () => void;
 }) {
   const stockBadge = getStockBadge(item);
   const margin = getProfitMargin(item);
@@ -433,14 +509,12 @@ function ItemCard({
         </button>
 
         <div className="mt-2 flex items-baseline justify-between">
-          {/* ✅ Null-safe selling price */}
           <p className="text-lg font-bold text-emerald-600">
             {Number(item.sellingPrice || 0).toLocaleString()}
             <span className="text-xs text-slate-400 ml-1">ETB</span>
           </p>
           {canEdit && (
             <p className="text-xs text-slate-400">
-              {/* ✅ Null-safe cost price */}
               Cost: {Number(item.costPrice || 0).toLocaleString()}
             </p>
           )}
@@ -473,35 +547,25 @@ function ItemCard({
                 </button>
               </div>
 
-              {/* Add to Web button */}
-              <button
-                type="button"
-                onClick={async () => {
-                  if (!confirm(`Add "${item.name}" to public website?`)) return;
-                  try {
-                    const res = await fetch("/api/admin/inventory/add-to-web", {
-                      method: "POST",
-                      headers: { "Content-Type": "application/json" },
-                      body: JSON.stringify({
-                        itemId: item.id,
-                        displayPrice: item.sellingPrice,
-                        displayName: item.name,
-                      }),
-                    });
-                    if (!res.ok) {
-                      const data = await res.json().catch(() => ({}));
-                      alert(data.error || "Failed");
-                      return;
-                    }
-                    alert("✅ Added to website!");
-                  } catch (e: any) {
-                    alert(e?.message || "Failed");
-                  }
-                }}
-                className="w-full py-1.5 bg-emerald-100 hover:bg-emerald-200 text-emerald-700 text-xs font-medium rounded"
-              >
-                🌐 Add to Web
-              </button>
+              {isOnWeb ? (
+                <button
+                  type="button"
+                  disabled={webBusy}
+                  onClick={onRemoveFromWeb}
+                  className="w-full py-1.5 bg-rose-100 hover:bg-rose-200 text-rose-700 text-xs font-medium rounded disabled:opacity-50"
+                >
+                  {webBusy ? "Updating…" : "🚫 Remove from Web"}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={webBusy}
+                  onClick={onAddToWeb}
+                  className="w-full py-1.5 bg-emerald-100 hover:bg-emerald-200 text-emerald-700 text-xs font-medium rounded disabled:opacity-50"
+                >
+                  {webBusy ? "Updating…" : "🌐 Add to Web"}
+                </button>
+              )}
             </>
           )}
         </div>
@@ -510,7 +574,6 @@ function ItemCard({
   );
 }
 
-// ─── Table View ───
 function ItemTable({
   items,
   canEdit,
@@ -583,12 +646,10 @@ function ItemTable({
                   </td>
                   {canEdit && (
                     <td className="px-3 py-3 text-right text-slate-700">
-                      {/* ✅ Null-safe cost price */}
                       {Number(item.costPrice || 0).toFixed(2)}
                     </td>
                   )}
                   <td className="px-3 py-3 text-right font-medium text-slate-900">
-                    {/* ✅ Null-safe selling price */}
                     {Number(item.sellingPrice || 0).toFixed(2)}
                   </td>
                   {canEdit && (
