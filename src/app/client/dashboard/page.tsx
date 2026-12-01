@@ -9,6 +9,10 @@ import ClientDashboardClient from "./ClientDashboardClient";
 
 export const dynamic = "force-dynamic";
 
+function normalizePhone(val: unknown): string {
+  return String(val || "").replace(/[\s\-()]/g, "");
+}
+
 export default async function ClientDashboardPage() {
   const session = await getServerClientSession();
   if (!session) {
@@ -38,23 +42,24 @@ export default async function ClientDashboardPage() {
     );
     if (found) {
       customerData = {
-        customerId: String(found.get("Customer_ID") || session.customerId),
-        fullName: String(found.get("Full_Name") || session.fullName),
-        email: String(found.get("Email") || session.email),
-        phone: String(found.get("Phone") || ""),
-        address: String(found.get("Address") || ""),
-        city: String(found.get("City") || ""),
-        avatarUrl: String(found.get("Avatar_URL") || ""),
-        about: String(found.get("About") || ""),
-        status: String(found.get("Status") || "Active"),
+        customerId: String(found.get("Customer_ID") || session.customerId).trim(),
+        fullName: String(found.get("Full_Name") || session.fullName).trim(),
+        email: String(found.get("Email") || session.email).trim(),
+        phone: String(found.get("Phone") || session.phone || "").trim(),
+        address: String(found.get("Address") || "").trim(),
+        city: String(found.get("City") || session.city || "").trim(),
+        avatarUrl: String(found.get("Avatar_URL") || "").trim(),
+        about: String(found.get("About") || "").trim(),
+        status: String(found.get("Status") || "Active").trim(),
       };
     }
   } catch {
     /* fallback */
   }
 
-  const emailLower = customerData.email.toLowerCase();
-  const phoneClean = customerData.phone.replace(/\s+/g, "");
+  const custId = customerData.customerId.trim();
+  const emailLower = customerData.email.trim().toLowerCase();
+  const phoneClean = normalizePhone(customerData.phone);
 
   // 1. Digital Orders from Digital_Orders_TBL (with Download_Token, Status, Notes)
   let digitalOrders: any[] = [];
@@ -63,15 +68,14 @@ export default async function ClientDashboardPage() {
     const rows = await digOrderSheet.getRows();
     digitalOrders = rows
       .filter((r) => {
+        const rCustId = String(r.get("Customer_ID") || "").trim();
         const rEmail = String(r.get("Customer_Email") || "")
           .trim()
           .toLowerCase();
-        const rPhone = String(r.get("Customer_Phone") || "").replace(
-          /\s+/g,
-          ""
-        );
+        const rPhone = normalizePhone(r.get("Customer_Phone"));
         return (
-          (emailLower && rEmail === emailLower) ||
+          (custId && rCustId && rCustId === custId) ||
+          (emailLower && rEmail && rEmail === emailLower) ||
           (phoneClean && rPhone && rPhone === phoneClean)
         );
       })
@@ -80,30 +84,35 @@ export default async function ClientDashboardPage() {
         const statusLower = statusRaw.toLowerCase();
         const token = String(r.get("Download_Token") || "").trim();
         const downloadCount = Number(r.get("Download_Count") || 0);
-        const downloadLimit = Number(r.get("Download_Limit") || 0);
+        const rawLimit = r.get("Download_Limit");
+        const downloadLimit =
+          rawLimit === undefined || rawLimit === null || String(rawLimit).trim() === ""
+            ? 0
+            : Number(rawLimit || 0);
+
         const canDownload =
           statusLower === "approved" &&
           Boolean(token) &&
           (downloadLimit <= 0 || downloadCount < downloadLimit);
 
         return {
-          id: String(r.get("Order_ID") || `DIG-ORD-${idx + 1}`),
-          productId: String(r.get("Product_ID") || ""),
-          itemName: String(r.get("Product_Title") || "Digital Product"),
+          id: String(r.get("Order_ID") || `DIG-ORD-${idx + 1}`).trim(),
+          productId: String(r.get("Product_ID") || "").trim(),
+          itemName: String(r.get("Product_Title") || "Digital Product").trim(),
           type: "Digital",
           amount: Number(r.get("Payment_Amount") || r.get("Price") || 0),
-          paymentMethod: String(r.get("Payment_Method") || ""),
-          paymentReference: String(r.get("Payment_Reference") || ""),
+          paymentMethod: String(r.get("Payment_Method") || "").trim(),
+          paymentReference: String(r.get("Payment_Reference") || "").trim(),
           status: statusRaw,
           statusLower,
           downloadToken: token,
           downloadUrl: canDownload
-            ? `/api/digital-orders/download?token=${encodeURIComponent(token)}`
+            ? `/api/download/${encodeURIComponent(token)}`
             : "",
           downloadCount,
           downloadLimit,
-          date: String(r.get("Created_At") || r.get("Approved_At") || ""),
-          notes: String(r.get("Notes") || ""),
+          date: String(r.get("Created_At") || r.get("Approved_At") || "").trim(),
+          notes: String(r.get("Notes") || "").trim(),
         };
       })
       .reverse();
@@ -124,12 +133,10 @@ export default async function ClientDashboardPage() {
           .trim()
           .toLowerCase();
         const rCustId = String(r.get("Customer_ID") || "").trim();
-        const rPhone = String(
-          r.get("Phone") || r.get("Customer_Phone") || ""
-        ).replace(/\s+/g, "");
+        const rPhone = normalizePhone(r.get("Phone") || r.get("Customer_Phone"));
         return (
-          (rCustId && rCustId === customerData.customerId) ||
-          (rEmail && rEmail === emailLower) ||
+          (custId && rCustId && rCustId === custId) ||
+          (emailLower && rEmail && rEmail === emailLower) ||
           (phoneClean && rPhone && rPhone === phoneClean)
         );
       })
@@ -138,25 +145,25 @@ export default async function ClientDashboardPage() {
         return {
           id: String(
             r.get("Payment_ID") || r.get("Order_ID") || `ORD-${idx + 1}`
-          ),
+          ).trim(),
           itemName: String(
             r.get("Item_Name") ||
               r.get("Product_Name") ||
               r.get("Description") ||
               "Order"
-          ),
-          type: String(r.get("Type") || r.get("Order_Type") || "Order"),
+          ).trim(),
+          type: String(r.get("Type") || r.get("Order_Type") || "Order").trim(),
           amount: Number(r.get("Amount") || r.get("Total") || 0),
           status: statusRaw,
           statusLower: statusRaw.toLowerCase(),
           receiptUrl: String(
             r.get("Receipt_URL") || r.get("Proof_URL") || ""
-          ),
+          ).trim(),
           downloadUrl: String(
             r.get("Download_URL") || r.get("File_URL") || ""
-          ),
-          date: String(r.get("Date") || r.get("Created_At") || ""),
-          notes: String(r.get("Notes") || ""),
+          ).trim(),
+          date: String(r.get("Date") || r.get("Created_At") || "").trim(),
+          notes: String(r.get("Notes") || "").trim(),
         };
       })
       .reverse();
@@ -177,18 +184,18 @@ export default async function ClientDashboardPage() {
         return st !== "inactive" && st !== "archived";
       })
       .map((r) => ({
-        courseId: String(r.get("Course_ID") || ""),
-        titleAm: String(r.get("Title_Am") || ""),
-        titleEn: String(r.get("Title_En") || ""),
-        descriptionAm: String(r.get("Description_Am") || ""),
-        descriptionEn: String(r.get("Description_En") || ""),
-        icon: String(r.get("Icon") || "🎓"),
-        durationAm: String(r.get("Duration_Am") || ""),
-        durationEn: String(r.get("Duration_En") || ""),
-        levelAm: String(r.get("Level_Am") || ""),
-        levelEn: String(r.get("Level_En") || ""),
+        courseId: String(r.get("Course_ID") || "").trim(),
+        titleAm: String(r.get("Title_Am") || "").trim(),
+        titleEn: String(r.get("Title_En") || "").trim(),
+        descriptionAm: String(r.get("Description_Am") || "").trim(),
+        descriptionEn: String(r.get("Description_En") || "").trim(),
+        icon: String(r.get("Icon") || "🎓").trim(),
+        durationAm: String(r.get("Duration_Am") || "").trim(),
+        durationEn: String(r.get("Duration_En") || "").trim(),
+        levelAm: String(r.get("Level_Am") || "").trim(),
+        levelEn: String(r.get("Level_En") || "").trim(),
         fee: Number(r.get("Fee") || 0),
-        youtubePlaylistId: String(r.get("YouTube_Playlist_ID") || ""),
+        youtubePlaylistId: String(r.get("YouTube_Playlist_ID") || "").trim(),
       }));
   } catch {
     courses = [];
@@ -201,18 +208,22 @@ export default async function ClientDashboardPage() {
     const rows = await trainSheet.getRows();
     enrollments = rows
       .filter((r) => {
+        const rCustId = String(r.get("Customer_ID") || "").trim();
         const rEmail = String(r.get("Email") || "").trim().toLowerCase();
-        const rPhone = String(r.get("Phone") || "").replace(/\s+/g, "");
+        const rPhone = normalizePhone(r.get("Phone"));
         return (
-          (rEmail && rEmail === emailLower) ||
+          (custId && rCustId && rCustId === custId) ||
+          (emailLower && rEmail && rEmail === emailLower) ||
           (phoneClean && rPhone && rPhone === phoneClean)
         );
       })
       .map((r, idx) => ({
-        id: String(r.get("Training_ID") || `TRN-${idx + 1}`),
-        courseName: String(r.get("Course_Name") || r.get("Course") || ""),
-        status: String(r.get("Status") || "Enrolled"),
-        schedule: String(r.get("Schedule") || r.get("Batch") || ""),
+        id: String(r.get("Training_ID") || `TRN-${idx + 1}`).trim(),
+        courseName: String(
+          r.get("Course_Name") || r.get("Course") || ""
+        ).trim(),
+        status: String(r.get("Status") || "Enrolled").trim(),
+        schedule: String(r.get("Schedule") || r.get("Batch") || "").trim(),
         feePaid: Number(
           r.get("Fee_Paid") ||
             r.get("Paid_Amount") ||
@@ -220,9 +231,9 @@ export default async function ClientDashboardPage() {
             r.get("Amount") ||
             0
         ),
-        paymentStatus: String(r.get("Payment_Status") || "Pending"),
-        date: String(r.get("Date") || r.get("Created_At") || ""),
-        notes: String(r.get("Notes") || ""),
+        paymentStatus: String(r.get("Payment_Status") || "Pending").trim(),
+        date: String(r.get("Date") || r.get("Created_At") || "").trim(),
+        notes: String(r.get("Notes") || "").trim(),
       }))
       .reverse();
   } catch {
