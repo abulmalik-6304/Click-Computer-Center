@@ -80,16 +80,11 @@ export default function DigitalProductsGrid({ products }: { products: any[] }) {
     return () => clearInterval(timer);
   }, [promoPool.length, promoPaused]);
 
-  // Show up to 3 large spotlight items rotating together
   const visibleSpotlightItems = promoPool.slice(0, 3).map((_, idx) => {
     return promoPool[(promoIndex + idx) % promoPool.length];
   });
 
-  async function handleShare(
-    e: React.MouseEvent,
-    product: any,
-    platform: "telegram" | "whatsapp" | "facebook" | "tiktok" | "copy"
-  ) {
+  async function handleSingleShare(e: React.MouseEvent, product: any) {
     e.preventDefault();
     e.stopPropagation();
 
@@ -97,35 +92,18 @@ export default function DigitalProductsGrid({ products }: { products: any[] }) {
     const text = getShareText(product);
     const fullMessage = `${text}\n${shareUrl}`;
 
-    if (platform === "telegram") {
-      window.open(
-        `https://t.me/share/url?url=${encodeURIComponent(
-          shareUrl
-        )}&text=${encodeURIComponent(text)}`,
-        "_blank",
-        "noopener,noreferrer"
-      );
-      return;
-    }
-
-    if (platform === "whatsapp") {
-      window.open(
-        `https://wa.me/?text=${encodeURIComponent(fullMessage)}`,
-        "_blank",
-        "noopener,noreferrer"
-      );
-      return;
-    }
-
-    if (platform === "facebook") {
-      window.open(
-        `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(
-          shareUrl
-        )}&quote=${encodeURIComponent(text)}`,
-        "_blank",
-        "noopener,noreferrer"
-      );
-      return;
+    // Use native mobile share sheet if available, otherwise copy link cleanly
+    if (typeof navigator !== "undefined" && navigator.share) {
+      try {
+        await navigator.share({
+          title: product.title,
+          text,
+          url: shareUrl,
+        });
+        return;
+      } catch {
+        // Fallback to clipboard copy if user cancels or share fails
+      }
     }
 
     try {
@@ -139,16 +117,8 @@ export default function DigitalProductsGrid({ products }: { products: any[] }) {
       document.body.removeChild(input);
     }
 
-    setCopiedId(`${product.id}-${platform}`);
-    setTimeout(() => setCopiedId(null), 2500);
-
-    if (platform === "tiktok") {
-      window.open(
-        "https://www.tiktok.com/upload",
-        "_blank",
-        "noopener,noreferrer"
-      );
-    }
+    setCopiedId(String(product.id));
+    setTimeout(() => setCopiedId(null), 2200);
   }
 
   return (
@@ -253,7 +223,7 @@ export default function DigitalProductsGrid({ products }: { products: any[] }) {
                 )}
               </div>
 
-              <div className="mt-2 pt-2 border-t border-slate-100 flex items-center justify-between gap-1">
+              <div className="mt-2 pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
                 <p className="text-sm font-extrabold text-emerald-600">
                   {Number(product.price).toLocaleString()}{" "}
                   <span className="text-[10px] font-normal text-slate-400">
@@ -261,49 +231,25 @@ export default function DigitalProductsGrid({ products }: { products: any[] }) {
                   </span>
                 </p>
 
-                {/* Share Icons */}
-                <div className="flex items-center gap-0.5">
-                  <button
-                    type="button"
-                    onClick={(e) => handleShare(e, product, "telegram")}
-                    title="Telegram"
-                    className="p-1 rounded hover:bg-sky-50 text-sky-700 text-xs transition"
-                  >
-                    ✈️
-                  </button>
-                  <button
-                    type="button"
-                    onClick={(e) => handleShare(e, product, "whatsapp")}
-                    title="WhatsApp"
-                    className="p-1 rounded hover:bg-emerald-50 text-emerald-700 text-xs transition"
-                  >
-                    💬
-                  </button>
-                  <button
-                    type="button"
-                    onClick={(e) => handleShare(e, product, "facebook")}
-                    title="Facebook"
-                    className="p-1 rounded hover:bg-blue-50 text-blue-700 text-xs transition"
-                  >
-                    📘
-                  </button>
-                  <button
-                    type="button"
-                    onClick={(e) => handleShare(e, product, "tiktok")}
-                    title="TikTok"
-                    className="p-1 rounded hover:bg-pink-50 text-pink-700 text-xs transition"
-                  >
-                    {copiedId === `${product.id}-tiktok` ? "✓" : "🎵"}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={(e) => handleShare(e, product, "copy")}
-                    title="Copy Link"
-                    className="p-1 rounded hover:bg-slate-100 text-slate-600 text-xs transition"
-                  >
-                    {copiedId === `${product.id}-copy` ? "✓" : "🔗"}
-                  </button>
-                </div>
+                {/* Single Clean Share / Copy Link Button Only */}
+                <button
+                  type="button"
+                  onClick={(e) => handleSingleShare(e, product)}
+                  title="Share / Copy Link"
+                  className="px-2 py-1 rounded-lg bg-slate-100 hover:bg-sky-100 text-slate-700 hover:text-sky-700 text-[11px] font-semibold transition flex items-center gap-1 shrink-0"
+                >
+                  {copiedId === String(product.id) ? (
+                    <>
+                      <span>✓</span>
+                      <span>Copied</span>
+                    </>
+                  ) : (
+                    <>
+                      <span>🔗</span>
+                      <span>Share</span>
+                    </>
+                  )}
+                </button>
               </div>
             </div>
           </div>
@@ -317,7 +263,6 @@ export default function DigitalProductsGrid({ products }: { products: any[] }) {
           onMouseLeave={() => setPromoPaused(false)}
           className="relative overflow-hidden bg-gradient-to-br from-slate-900 via-sky-950 to-slate-900 text-white rounded-2xl border border-sky-500/30 p-5 sm:p-6 shadow-xl"
         >
-          {/* Floating Emojis Background Accents */}
           <div className="pointer-events-none select-none flex items-center justify-between px-2 mb-4">
             <div className="flex items-center justify-between w-full flex-wrap gap-3">
               <h2 className="text-base sm:text-xl font-extrabold flex items-center gap-2">
@@ -337,7 +282,7 @@ export default function DigitalProductsGrid({ products }: { products: any[] }) {
                 </span>
               </h2>
 
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 pointer-events-auto">
                 <span
                   className="emoji-float text-xl"
                   style={{ animationDelay: "0.2s" }}
@@ -381,7 +326,6 @@ export default function DigitalProductsGrid({ products }: { products: any[] }) {
             </div>
           </div>
 
-          {/* Large Spotlight Cards Grid */}
           <div
             key={promoIndex}
             className="spotlight-animate grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5"
@@ -398,7 +342,6 @@ export default function DigitalProductsGrid({ products }: { products: any[] }) {
                 }}
                 className="bg-white/95 text-slate-900 rounded-2xl border border-white/20 overflow-hidden hover:shadow-2xl hover:-translate-y-1 transition-all duration-300 flex flex-col cursor-pointer group"
               >
-                {/* Large Icon / Thumbnail Box */}
                 <div className="relative h-52 sm:h-56 w-full bg-slate-100 overflow-hidden flex items-center justify-center p-3">
                   {item.thumbnailImage ? (
                     <img
@@ -426,7 +369,6 @@ export default function DigitalProductsGrid({ products }: { products: any[] }) {
                   </span>
                 </div>
 
-                {/* Large Spotlight Card Body */}
                 <div className="p-4 flex-1 flex flex-col justify-between">
                   <div>
                     <h3 className="text-base sm:text-lg font-extrabold text-slate-900 line-clamp-1">
@@ -447,13 +389,12 @@ export default function DigitalProductsGrid({ products }: { products: any[] }) {
                       </span>
                     </p>
 
-                    {/* Copy Link Button Only */}
                     <button
                       type="button"
-                      onClick={(e) => handleShare(e, item, "copy")}
+                      onClick={(e) => handleSingleShare(e, item)}
                       className="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-sky-700 text-white text-xs font-bold transition shadow-sm"
                     >
-                      {copiedId === `${item.id}-copy` ? "✅ Copied!" : "🔗 Copy Link"}
+                      {copiedId === String(item.id) ? "✅ Copied!" : "🔗 Copy Link"}
                     </button>
                   </div>
                 </div>
