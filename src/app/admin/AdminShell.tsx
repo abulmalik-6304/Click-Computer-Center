@@ -1,18 +1,25 @@
 // src/app/admin/AdminShell.tsx
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { signOut } from "next-auth/react";
 import { toDriveImageUrl as formatDriveUrl } from "@/lib/drive-url";
 import ProfilePhotoModal from "@/components/admin/ProfilePhotoModal";
 
+interface NavBadges {
+  digitalOrders: number;
+  announcements: number;
+  clients: number;
+}
+
 const NAV = [
   { href: "/admin/dashboard", label: "Dashboard", icon: "📊", roles: ["owner", "manager", "employee", "staff"] },
   { href: "/admin/inventory", label: "Inventory", icon: "📦", roles: ["owner", "manager", "employee", "staff"] },
   { href: "/admin/sales", label: "Sales / POS", icon: "🧾", roles: ["owner", "manager", "employee", "staff"] },
   { href: "/admin/customers", label: "Customers", icon: "🧑", roles: ["owner", "manager", "employee", "staff"] },
+  { href: "/admin/clients", label: "Clients", icon: "👥", roles: ["owner", "manager"], badgeKey: "clients" as const },
   { href: "/admin/suppliers", label: "Suppliers", icon: "🏭", roles: ["owner", "manager"] },
   { href: "/admin/expenses", label: "Expenses", icon: "📉", roles: ["owner", "manager"] },
   { href: "/admin/income", label: "Income", icon: "💰", roles: ["owner", "manager"] },
@@ -20,9 +27,9 @@ const NAV = [
   { href: "/admin/reports", label: "Reports", icon: "📈", roles: ["owner", "manager"] },
   { href: "/admin/export", label: "Export Center", icon: "📤", roles: ["owner", "manager"] },
   { href: "/admin/documents", label: "Document Vault", icon: "📁", roles: ["owner", "manager"] },
-  { href: "/admin/digital-products", label: "Digital Products", icon: "💎", roles: ["owner", "manager"] }, // 🆕
-  { href: "/admin/digital-orders", label: "Digital Orders", icon: "🛒", roles: ["owner", "manager"] }, // 🆕
-  { href: "/admin/announcements", label: "Announcements", icon: "📢", roles: ["owner", "manager", "employee", "staff"] },
+  { href: "/admin/digital-products", label: "Digital Products", icon: "💎", roles: ["owner", "manager"] },
+  { href: "/admin/digital-orders", label: "Digital Orders", icon: "🛒", roles: ["owner", "manager"], badgeKey: "digitalOrders" as const },
+  { href: "/admin/announcements", label: "Announcements", icon: "📢", roles: ["owner", "manager", "employee", "staff"], badgeKey: "announcements" as const },
   { href: "/admin/staff", label: "Staff & Badges", icon: "🏅", roles: ["owner", "manager"] },
 ];
 
@@ -42,6 +49,39 @@ export default function AdminShell({
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const [showProfileModal, setShowProfileModal] = useState(false);
+  const [badges, setBadges] = useState<NavBadges>({
+    digitalOrders: 0,
+    announcements: 0,
+    clients: 0,
+  });
+
+  useEffect(() => {
+    let active = true;
+
+    async function loadBadges() {
+      try {
+        const res = await fetch("/api/admin/nav-badges", { cache: "no-store" });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (active) {
+          setBadges({
+            digitalOrders: Number(data.digitalOrders || 0),
+            announcements: Number(data.announcements || 0),
+            clients: Number(data.clients || 0),
+          });
+        }
+      } catch {
+        /* ignore */
+      }
+    }
+
+    loadBadges();
+    const timer = setInterval(loadBadges, 30_000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [pathname]);
 
   const initials = (user.name || "U")
     .split(" ")
@@ -82,18 +122,35 @@ export default function AdminShell({
         <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
           {NAV.filter((n) => n.roles.includes(role.toLowerCase())).map((n) => {
             const active = pathname?.startsWith(n.href);
+            const badgeCount = n.badgeKey ? badges[n.badgeKey] : 0;
+
             return (
               <Link
                 key={n.href}
                 href={n.href}
                 onClick={() => setOpen(false)}
-                className={`flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition ${
+                className={`flex items-center justify-between gap-2 px-3 py-2.5 rounded-lg text-sm font-medium transition ${
                   active
                     ? "bg-orange-500 text-white"
                     : "hover:bg-white/10 text-slate-200"
                 }`}
               >
-                <span className="text-base">{n.icon}</span> {n.label}
+                <span className="flex items-center gap-3 min-w-0">
+                  <span className="text-base">{n.icon}</span>
+                  <span className="truncate">{n.label}</span>
+                </span>
+
+                {badgeCount > 0 && (
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[11px] font-extrabold tabular-nums shrink-0 ${
+                      active
+                        ? "bg-white text-orange-600"
+                        : "bg-orange-500 text-white"
+                    }`}
+                  >
+                    {badgeCount}
+                  </span>
+                )}
               </Link>
             );
           })}
@@ -181,7 +238,7 @@ export default function AdminShell({
 
         <main className="flex-1 min-w-0">{children}</main>
 
-        {/* ✅ Profile Modal */}
+        {/* Profile Modal */}
         {showProfileModal && (
           <ProfilePhotoModal
             currentName={user.name || ""}
