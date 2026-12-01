@@ -18,6 +18,16 @@ function generateOtpCode(): string {
   return String(Math.floor(100000 + Math.random() * 900000));
 }
 
+function getRowField(row: any, ...keys: string[]): string {
+  for (const k of keys) {
+    const val = row.get(k);
+    if (val !== undefined && val !== null && String(val).trim() !== "") {
+      return String(val).trim();
+    }
+  }
+  return "";
+}
+
 export async function GET() {
   const session = await getServerSession(authOptions);
   if (!isAuthorized(session)) {
@@ -31,59 +41,80 @@ export async function GET() {
     let customers: any[] = [];
     try {
       const custSheet = await getSheet(SHEETS.WEB_CUSTOMERS);
+      await custSheet.loadHeaderRow();
       const rows = await custSheet.getRows();
+
       customers = rows
-        .filter((r) => String(r.get("Email") || r.get("Full_Name") || "").trim().length > 0)
         .map((r, idx) => {
-          const passwordHash = String(r.get("Password_Hash") || "").trim();
-          const resetToken = String(r.get("Reset_Token") || "").trim();
+          const customerId = getRowField(r, "Customer_ID", "ID", "Id") || `CUS-${idx + 1}`;
+          const fullName = getRowField(r, "Full_Name", "Full Name", "Name");
+          const email = getRowField(r, "Email", "Email_Address");
+          const phone = getRowField(r, "Phone", "Phone_Number", "Mobile");
+          const address = getRowField(r, "Address");
+          const city = getRowField(r, "City");
+          const status = getRowField(r, "Status") || "Active";
+          const emailVerified = getRowField(r, "Email_Verified", "Verified");
+          const resetToken = getRowField(r, "Reset_Token", "OTP", "Otp");
+          const createdAt = getRowField(r, "Created_At", "Date");
+          const lastLogin = getRowField(r, "Last_Login");
+          const avatarUrl = getRowField(r, "Avatar_URL", "Avatar");
+          const about = getRowField(r, "About", "Bio");
+
+          // Read Password_Hash safely even if header appears more than once
+          let passwordHash = getRowField(r, "Password_Hash");
+          if (!passwordHash && Array.isArray(r._rawData) && Array.isArray(custSheet.headerValues)) {
+            custSheet.headerValues.forEach((h, colIdx) => {
+              if (String(h || "").trim().toLowerCase() === "password_hash") {
+                const cellVal = String(r._rawData[colIdx] || "").trim();
+                if (cellVal) passwordHash = cellVal;
+              }
+            });
+          }
+
           return {
-            id: String(r.get("Customer_ID") || `CUS-${idx + 1}`),
-            fullName: String(r.get("Full_Name") || ""),
-            email: String(r.get("Email") || ""),
-            phone: String(r.get("Phone") || ""),
-            address: String(r.get("Address") || ""),
-            city: String(r.get("City") || ""),
-            avatarUrl: String(r.get("Avatar_URL") || ""),
-            about: String(r.get("About") || ""),
-            status: String(r.get("Status") || "Active"),
-            emailVerified: String(r.get("Email_Verified") || ""),
+            id: customerId,
+            fullName,
+            email,
+            phone,
+            address,
+            city,
+            status,
+            emailVerified,
             hasPassword: Boolean(passwordHash),
             passwordPreview: passwordHash ? "•••••••• (Hashed)" : "Not Set",
-            activeOtp: resetToken || "",
-            createdAt: String(r.get("Created_At") || ""),
-            lastLogin: String(r.get("Last_Login") || ""),
+            activeOtp: resetToken,
+            createdAt,
+            lastLogin,
+            avatarUrl,
+            about,
           };
-        });
-    } catch {
+        })
+        .filter((c) => Boolean(c.email || c.fullName || c.phone));
+    } catch (err) {
+      console.error("Failed reading Web_Customers_TBL:", err);
       customers = [];
     }
 
     let enrollments: any[] = [];
     try {
       const trainSheet = await getSheet(SHEETS.TRAINING);
+      await trainSheet.loadHeaderRow();
       const rows = await trainSheet.getRows();
       enrollments = rows
         .map((r, idx) => ({
-          id: String(r.get("Training_ID") || `TRN-${idx + 1}`),
-          studentName: String(
-            r.get("Full_Name") || r.get("Student_Name") || r.get("Name") || ""
-          ),
-          email: String(r.get("Email") || "").trim().toLowerCase(),
-          phone: String(r.get("Phone") || "").replace(/\s+/g, ""),
-          courseName: String(r.get("Course_Name") || r.get("Course") || ""),
-          schedule: String(r.get("Schedule") || r.get("Batch") || ""),
+          id: getRowField(r, "Training_ID", "Enrollment_ID", "ID") || `TRN-${idx + 1}`,
+          studentName: getRowField(r, "Full_Name", "Student_Name", "Name"),
+          email: getRowField(r, "Email").toLowerCase(),
+          phone: getRowField(r, "Phone").replace(/\s+/g, ""),
+          courseName: getRowField(r, "Course_Name", "Course", "Title"),
+          schedule: getRowField(r, "Schedule", "Batch"),
           feePaid: Number(
-            r.get("Fee_Paid") ||
-              r.get("Paid_Amount") ||
-              r.get("Amount_Paid") ||
-              r.get("Amount") ||
-              0
+            getRowField(r, "Fee_Paid", "Paid_Amount", "Amount_Paid", "Amount", "Fee") || 0
           ),
-          paymentStatus: String(r.get("Payment_Status") || "Pending"),
-          status: String(r.get("Status") || "Enrolled"),
-          notes: String(r.get("Notes") || ""),
-          date: String(r.get("Date") || r.get("Created_At") || ""),
+          paymentStatus: getRowField(r, "Payment_Status") || "Pending",
+          status: getRowField(r, "Status") || "Enrolled",
+          notes: getRowField(r, "Notes"),
+          date: getRowField(r, "Date", "Created_At"),
         }))
         .reverse();
     } catch {
@@ -93,18 +124,19 @@ export async function GET() {
     let digitalOrders: any[] = [];
     try {
       const digSheet = await getSheet("Digital_Orders_TBL");
+      await digSheet.loadHeaderRow();
       const rows = await digSheet.getRows();
       digitalOrders = rows
         .map((r, idx) => ({
-          id: String(r.get("Order_ID") || `DIG-${idx + 1}`),
-          productTitle: String(r.get("Product_Title") || ""),
-          customerName: String(r.get("Customer_Name") || ""),
-          customerPhone: String(r.get("Customer_Phone") || "").replace(/\s+/g, ""),
-          customerEmail: String(r.get("Customer_Email") || "").trim().toLowerCase(),
-          amount: Number(r.get("Payment_Amount") || r.get("Price") || 0),
-          paymentReference: String(r.get("Payment_Reference") || ""),
-          status: String(r.get("Status") || "pending"),
-          createdAt: String(r.get("Created_At") || ""),
+          id: getRowField(r, "Order_ID", "ID") || `DIG-${idx + 1}`,
+          productTitle: getRowField(r, "Product_Title", "Item_Name", "Product"),
+          customerName: getRowField(r, "Customer_Name", "Full_Name"),
+          customerPhone: getRowField(r, "Customer_Phone", "Phone").replace(/\s+/g, ""),
+          customerEmail: getRowField(r, "Customer_Email", "Email").toLowerCase(),
+          amount: Number(getRowField(r, "Payment_Amount", "Price", "Amount") || 0),
+          paymentReference: getRowField(r, "Payment_Reference", "Reference"),
+          status: getRowField(r, "Status") || "pending",
+          createdAt: getRowField(r, "Created_At", "Date"),
         }))
         .reverse();
     } catch {
@@ -140,13 +172,13 @@ export async function POST(req: NextRequest) {
     }
 
     const custSheet = await getSheet(SHEETS.WEB_CUSTOMERS);
+    await custSheet.loadHeaderRow();
     const rows = await custSheet.getRows();
     const row = rows.find(
       (r, idx) =>
-        String(r.get("Customer_ID") || `CUS-${idx + 1}`) === String(customerId) ||
-        (email &&
-          String(r.get("Email") || "").trim().toLowerCase() ===
-            String(email).trim().toLowerCase())
+        getRowField(r, "Customer_ID", "ID") === String(customerId) ||
+        `CUS-${idx + 1}` === String(customerId) ||
+        (email && getRowField(r, "Email").toLowerCase() === String(email).trim().toLowerCase())
     );
 
     if (!row) {
@@ -154,18 +186,13 @@ export async function POST(req: NextRequest) {
     }
 
     const otp = generateOtpCode();
-    const expiresAt = new Date(Date.now() + 15 * 60 * 1000).toISOString();
     row.set("Reset_Token", otp);
-    if (row.get("Reset_Expires") !== undefined) {
-      row.set("Reset_Expires", expiresAt);
-    }
     await row.save();
 
     return NextResponse.json({
       ok: true,
       otp,
-      expiresAt,
-      message: `OTP ${otp} generated for ${row.get("Email") || row.get("Full_Name")}`,
+      message: `OTP ${otp} generated for ${getRowField(r, "Email", "Full_Name")}`,
     });
   } catch (e: any) {
     return NextResponse.json({ error: e.message }, { status: 500 });
@@ -185,13 +212,15 @@ export async function PATCH(req: NextRequest) {
   try {
     const body = await req.json();
 
-    // Client status update (e.g., Active / Suspended)
     if (body.target === "client") {
       const { customerId, status } = body;
       const custSheet = await getSheet(SHEETS.WEB_CUSTOMERS);
+      await custSheet.loadHeaderRow();
       const rows = await custSheet.getRows();
       const row = rows.find(
-        (r, idx) => String(r.get("Customer_ID") || `CUS-${idx + 1}`) === String(customerId)
+        (r, idx) =>
+          getRowField(r, "Customer_ID", "ID") === String(customerId) ||
+          `CUS-${idx + 1}` === String(customerId)
       );
       if (!row) {
         return NextResponse.json({ error: "Client not found" }, { status: 404 });
@@ -201,16 +230,18 @@ export async function PATCH(req: NextRequest) {
       return NextResponse.json({ ok: true });
     }
 
-    // Enrollment update
     const { id, paymentStatus, status, feePaid, notes } = body;
     if (!id) {
       return NextResponse.json({ error: "Enrollment ID required" }, { status: 400 });
     }
 
     const trainSheet = await getSheet(SHEETS.TRAINING);
+    await trainSheet.loadHeaderRow();
     const rows = await trainSheet.getRows();
     const row = rows.find(
-      (r, idx) => String(r.get("Training_ID") || `TRN-${idx + 1}`) === String(id)
+      (r, idx) =>
+        getRowField(r, "Training_ID", "Enrollment_ID", "ID") === String(id) ||
+        `TRN-${idx + 1}` === String(id)
     );
 
     if (!row) {
@@ -264,11 +295,14 @@ export async function DELETE(req: NextRequest) {
     }
 
     const custSheet = await getSheet(SHEETS.WEB_CUSTOMERS);
+    await custSheet.loadHeaderRow();
     const rows = await custSheet.getRows();
     const row = rows.find(
       (r, idx) =>
-        (customerId && String(r.get("Customer_ID") || `CUS-${idx + 1}`) === customerId) ||
-        (email && String(r.get("Email") || "").trim().toLowerCase() === email)
+        (customerId &&
+          (getRowField(r, "Customer_ID", "ID") === customerId ||
+            `CUS-${idx + 1}` === customerId)) ||
+        (email && getRowField(r, "Email").toLowerCase() === email)
     );
 
     if (!row) {
