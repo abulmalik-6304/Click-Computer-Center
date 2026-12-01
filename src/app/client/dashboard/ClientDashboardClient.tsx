@@ -1,7 +1,7 @@
 // src/app/client/dashboard/ClientDashboardClient.tsx
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useLanguage } from "@/components/public/LanguageProvider";
@@ -32,7 +32,7 @@ export default function ClientDashboardClient({
 
   const [activeTab, setActiveTab] = useState<TabKey>("orders");
 
-  // Settings / Profile state
+  // Settings / Profile state (NO URL/Copy Link inputs)
   const [fullName, setFullName] = useState(customer.fullName || "");
   const [phone, setPhone] = useState(customer.phone || "");
   const [city, setCity] = useState(customer.city || "");
@@ -41,6 +41,7 @@ export default function ClientDashboardClient({
   const [about, setAbout] = useState(customer.about || "");
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const approvedOrders = orders.filter((o) =>
     ["approved", "verified", "paid", "completed"].includes(
@@ -49,12 +50,12 @@ export default function ClientDashboardClient({
   );
   const pendingOrders = orders.filter(
     (o) =>
-      !["approved", "verified", "paid", "completed", "rejected"].includes(
+      !["approved", "verified", "paid", "completed", "rejected", "cancelled", "failed"].includes(
         String(o.status || "").toLowerCase()
       )
   );
 
-  // Client-only notifications: payment approval, pending verification, training updates
+  // Client notifications: payment approval, rejection, pending verification, training updates
   const notifications = [
     ...orders.map((o) => {
       const st = String(o.status || "Pending").toLowerCase();
@@ -67,11 +68,11 @@ export default function ClientDashboardClient({
         id: `ord-${o.id}`,
         title: isApproved
           ? isAm
-            ? `✅ ክፍያዎ በተሳካ ሁኔታ ተረጋግጧል (አፕሮቭ ተደርገዋል) — ${o.itemName}`
+            ? `✅ ክፍያዎ በተሳካ ሁኔታ ተረጋግጧል (Approved) — ${o.itemName}`
             : `✅ Payment Approved & Verified — ${o.itemName}`
           : isRejected
           ? isAm
-            ? `❌ ክፍያ/ኦርደር አልጸደቀም — ${o.itemName}`
+            ? `❌ ክፍያ/ኦርደር አልጸደቀም (Rejected) — ${o.itemName}`
             : `❌ Payment / Order Rejected — ${o.itemName}`
           : isAm
           ? `⏳ ክፍያዎ በማረጋገጥ ላይ ነው (Pending) — ${o.itemName}`
@@ -99,13 +100,13 @@ export default function ClientDashboardClient({
       body:
         en.notes ||
         (isAm
-          ? `የምዝገባ ሁኔታ: ${en.status} ${
-              en.schedule ? `· መርሃ ግብር: ${en.schedule}` : ""
-            }`
-          : `Enrollment status: ${en.status} ${
-              en.schedule ? `· Schedule: ${en.schedule}` : ""
-            }`),
-      date: "",
+          ? `የምዝገባ ሁኔታ: ${en.status} · ክፍያ: ${en.paymentStatus}${
+              en.feePaid > 0 ? ` (${Number(en.feePaid).toLocaleString()} ETB)` : ""
+            }${en.schedule ? ` · መርሃ ግብር: ${en.schedule}` : ""}`
+          : `Enrollment status: ${en.status} · Payment: ${en.paymentStatus}${
+              en.feePaid > 0 ? ` (${Number(en.feePaid).toLocaleString()} ETB)` : ""
+            }${en.schedule ? ` · Schedule: ${en.schedule}` : ""}`),
+      date: en.date || "",
     })),
   ];
 
@@ -124,9 +125,15 @@ export default function ClientDashboardClient({
     reader.onload = () => {
       if (typeof reader.result === "string") {
         setAvatarUrl(reader.result);
+        setMessage(
+          isAm
+            ? "✅ አዲስ የፕሮፋይል ፎቶ ተመርጧል፤ ለማስቀመጥ 'ለውጦችን አስቀምጥ' ይጫኑ።"
+            : "✅ New profile photo selected. Click 'Save Changes' to apply."
+        );
       }
     };
     reader.readAsDataURL(file);
+    if (fileInputRef.current) fileInputRef.current.value = "";
   }
 
   async function handleSaveProfile(e: React.FormEvent) {
@@ -189,17 +196,17 @@ export default function ClientDashboardClient({
 
   function renderStatusBadge(status: string) {
     const s = String(status || "Pending").toLowerCase();
-    if (["approved", "verified", "paid", "completed"].includes(s)) {
+    if (["approved", "verified", "paid", "completed", "enrolled"].includes(s)) {
       return (
         <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-          ✅ {isAm ? "ተረጋግጧል (Approved)" : "Approved"}
+          ✅ {isAm ? "ተረጋግጧል (Approved)" : status}
         </span>
       );
     }
     if (["rejected", "cancelled", "failed"].includes(s)) {
       return (
         <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-red-50 text-red-700 border border-red-200">
-          ❌ {isAm ? "ተሰርዟል" : "Rejected"}
+          ❌ {isAm ? "ተሰርዟል (Rejected)" : "Rejected"}
         </span>
       );
     }
@@ -218,7 +225,7 @@ export default function ClientDashboardClient({
   return (
     <main className="min-h-screen bg-slate-50 py-8 px-4 sm:px-6 lg:px-8">
       <div className="max-w-6xl mx-auto space-y-6">
-        {/* Welcome Banner with Profile Icon */}
+        {/* Welcome Banner with Profile Photo */}
         <div className="bg-gradient-to-r from-sky-700 via-blue-700 to-sky-800 text-white rounded-2xl p-6 shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-center gap-4">
             <div className="w-16 h-16 rounded-2xl bg-white/15 border border-white/30 flex items-center justify-center overflow-hidden shrink-0">
@@ -334,7 +341,7 @@ export default function ClientDashboardClient({
                 : "text-slate-600 hover:bg-slate-100"
             }`}
           >
-            🎓 {isAm ? "ትምህርት እና ስልጠና" : "My Courses & Training"}
+            🎓 {isAm ? "ትምህርት እና ስልጠና" : "My Courses & Training"} ({enrollments.length})
           </button>
 
           <button
@@ -397,66 +404,105 @@ export default function ClientDashboardClient({
             ) : (
               <div className="space-y-3">
                 {orders.map((order) => {
+                  const st = String(order.status || "").toLowerCase();
                   const isApproved = [
                     "approved",
                     "verified",
                     "paid",
                     "completed",
-                  ].includes(String(order.status || "").toLowerCase());
+                  ].includes(st);
+                  const isRejected = ["rejected", "cancelled", "failed"].includes(st);
 
                   return (
                     <div
                       key={order.id}
-                      className="rounded-xl border border-slate-200 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 hover:border-sky-300 transition"
+                      className="rounded-xl border border-slate-200 p-4 space-y-3 hover:border-sky-300 transition"
                     >
-                      <div className="space-y-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-xs font-mono text-slate-400">
-                            #{order.id}
-                          </span>
-                          {renderStatusBadge(order.status)}
-                          <span className="text-xs px-2 py-0.5 rounded bg-slate-100 text-slate-600 font-semibold">
-                            {order.type}
-                          </span>
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                        <div className="space-y-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-xs font-mono text-slate-400">
+                              #{order.id}
+                            </span>
+                            {renderStatusBadge(order.status)}
+                            <span className="text-xs px-2 py-0.5 rounded bg-slate-100 text-slate-600 font-semibold">
+                              {order.type}
+                            </span>
+                          </div>
+                          <h3 className="font-bold text-slate-900">
+                            {order.itemName}
+                          </h3>
+                          <p className="text-xs text-slate-500">
+                            {Number(order.amount || 0).toLocaleString()} ETB
+                            {order.paymentReference
+                              ? ` · Ref: ${order.paymentReference}`
+                              : ""}
+                            {order.date ? ` · ${order.date}` : ""}
+                          </p>
                         </div>
-                        <h3 className="font-bold text-slate-900">
-                          {order.itemName}
-                        </h3>
-                        <p className="text-xs text-slate-500">
-                          {Number(order.amount || 0).toLocaleString()} ETB
-                          {order.date ? ` · ${order.date}` : ""}
-                        </p>
+
+                        <div className="flex flex-wrap items-center gap-2">
+                          {order.receiptUrl && (
+                            <a
+                              href={order.receiptUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="px-3 py-2 rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-50 text-xs font-bold"
+                            >
+                              🧾 {isAm ? "ደረሰኝ እይ" : "View Receipt"}
+                            </a>
+                          )}
+
+                          {isApproved && order.downloadUrl ? (
+                            <a
+                              href={order.downloadUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm"
+                            >
+                              ⬇️ {isAm ? "ዳውንሎድ አድርግ" : "Download File"}
+                            </a>
+                          ) : isRejected ? (
+                            <span className="text-xs text-red-700 font-semibold">
+                              {isAm ? "ኦርደሩ አልጸደቀም (Rejected)" : "Order Rejected"}
+                            </span>
+                          ) : (
+                            <span className="text-xs text-amber-700 font-semibold">
+                              {isAm
+                                ? "ክፍያው ሲጸድቅ ዳውንሎድ ይከፈታል"
+                                : "Download unlocks after approval"}
+                            </span>
+                          )}
+                        </div>
                       </div>
 
-                      <div className="flex flex-wrap items-center gap-2">
-                        {order.receiptUrl && (
-                          <a
-                            href={order.receiptUrl}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="px-3 py-2 rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-50 text-xs font-bold"
-                          >
-                            🧾 {isAm ? "ደረሰኝ እይ" : "View Receipt"}
-                          </a>
+                      {isApproved &&
+                        typeof order.downloadLimit === "number" &&
+                        order.downloadLimit > 0 && (
+                          <div className="text-xs text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2 flex items-center justify-between">
+                            <span>
+                              ✅{" "}
+                              {isAm
+                                ? "ፋይሉ ለማውረድ ዝግጁ ነው"
+                                : "File ready for download"}
+                            </span>
+                            <span className="font-bold">
+                              Downloads: {order.downloadCount ?? 0} /{" "}
+                              {order.downloadLimit}
+                            </span>
+                          </div>
                         )}
 
-                        {isApproved && order.downloadUrl ? (
-                          <a
-                            href={order.downloadUrl}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm"
-                          >
-                            ⬇️ {isAm ? "ዳውንሎድ አድርግ" : "Download File"}
-                          </a>
-                        ) : !isApproved ? (
-                          <span className="text-xs text-amber-700 font-semibold">
-                            {isAm
-                              ? "ክፍያው ሲጸድቅ ዳውንሎድ ይከፈታል"
-                              : "Download unlocks after approval"}
-                          </span>
-                        ) : null}
-                      </div>
+                      {isRejected && (
+                        <div className="text-xs text-red-800 bg-red-50 border border-red-200 rounded-lg px-3 py-2">
+                          ❌{" "}
+                          {order.notes
+                            ? `${isAm ? "ምክንያት" : "Reason"}: ${order.notes}`
+                            : isAm
+                            ? "ክፍያዎ ውድቅ ተደርጓል (Rejected)። እባክዎ የክፍያ መረጃዎን ያረጋግጡ።"
+                            : "Your order was rejected. Please verify your payment details."}
+                        </div>
+                      )}
                     </div>
                   );
                 })}
@@ -472,8 +518,8 @@ export default function ClientDashboardClient({
               <h2 className="text-lg font-extrabold text-slate-900">
                 🎓{" "}
                 {isAm
-                  ? "የተመዘገብኩባቸው ስልጠናዎች"
-                  : "My Enrolled Training"}{" "}
+                  ? "የተመዘገብኩባቸው ስልጠናዎች እና የክፍያ ሁኔታ"
+                  : "My Enrolled Training & Payment Status"}{" "}
                 ({enrollments.length})
               </h2>
 
@@ -488,14 +534,36 @@ export default function ClientDashboardClient({
                   {enrollments.map((en) => (
                     <div
                       key={en.id}
-                      className="rounded-xl border border-sky-200 bg-sky-50/40 p-4 space-y-2"
+                      className="rounded-xl border border-sky-200 bg-sky-50/40 p-4 space-y-2.5"
                     >
-                      <div className="flex items-center justify-between">
-                        <h3 className="font-bold text-slate-900">
-                          {en.courseName}
-                        </h3>
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <h3 className="font-bold text-slate-900">
+                            {en.courseName}
+                          </h3>
+                          <p className="text-xs text-slate-500 mt-0.5">
+                            {isAm ? "የምዝገባ ሁኔታ" : "Enrollment"}:{" "}
+                            <span className="font-bold text-slate-800">
+                              {en.status}
+                            </span>
+                          </p>
+                        </div>
                         {renderStatusBadge(en.paymentStatus)}
                       </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-700 bg-white p-2.5 rounded-lg border border-slate-200">
+                        <span>
+                          💳 {isAm ? "የተከፈለ መጠን" : "Paid Amount"}:{" "}
+                          <strong>
+                            {Number(en.feePaid || 0).toLocaleString()} ETB
+                          </strong>
+                        </span>
+                        <span>
+                          📌 {isAm ? "ክፍያ" : "Payment"}:{" "}
+                          <strong>{en.paymentStatus || "Pending"}</strong>
+                        </span>
+                      </div>
+
                       {en.schedule && (
                         <p className="text-xs text-slate-600">
                           📅 {isAm ? "መርሃ ግብር" : "Schedule"}: {en.schedule}
@@ -578,7 +646,10 @@ export default function ClientDashboardClient({
         {activeTab === "notifications" && (
           <div className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-sm space-y-4">
             <h2 className="text-lg font-extrabold text-slate-900">
-              🔔 {isAm ? "የክፍያ እና የአካውንት ማሳወቂያዎች" : "Payment & Account Notifications"}
+              🔔{" "}
+              {isAm
+                ? "የክፍያ እና የአካውንት ማሳወቂያዎች"
+                : "Payment & Account Notifications"}
             </h2>
             {notifications.length === 0 ? (
               <p className="text-sm text-slate-500 py-8 text-center">
@@ -611,7 +682,7 @@ export default function ClientDashboardClient({
           </div>
         )}
 
-        {/* TAB 4: SETTINGS (REQUIRED NAME & VALID PHONE + PROFILE ICON/PHOTO + ABOUT) */}
+        {/* TAB 4: SETTINGS (Clean Profile Photo Upload/Remove — NO Copy Link / URL Box) */}
         {activeTab === "settings" && (
           <form
             onSubmit={handleSaveProfile}
@@ -623,18 +694,18 @@ export default function ClientDashboardClient({
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
                 {isAm
-                  ? "ስም እና ትክክለኛ ስልክ ቁጥር ግዴታ ናቸው፤ እንዲሁም የፕሮፋይል ፎቶ እና ስለራስዎ መረጃ ማስገባት ይችላሉ።"
-                  : "Full name and a valid phone number are required. You can also set a profile photo and about bio."}
+                  ? "የፕሮፋይል ፎቶዎን እና የግል መረጃዎን እዚህ ያዘምኑ።"
+                  : "Update your profile photo and personal account details."}
               </p>
             </div>
 
-            {/* Profile Icon / Photo Preview & Upload */}
-            <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4 p-4 rounded-xl bg-slate-50 border border-slate-200">
-              <div className="w-20 h-20 rounded-2xl bg-sky-100 border border-sky-200 flex items-center justify-center overflow-hidden shrink-0">
+            {/* Clean Profile Photo Card — NO Copy Link / URL Input */}
+            <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4 p-4 rounded-2xl bg-slate-50 border border-slate-200">
+              <div className="w-20 h-20 rounded-2xl bg-sky-100 border border-sky-200 flex items-center justify-center overflow-hidden shrink-0 shadow-xs">
                 {avatarUrl ? (
                   <img
                     src={avatarUrl}
-                    alt="Profile Icon"
+                    alt={fullName || "Profile"}
                     className="w-full h-full object-cover"
                     onError={() => setAvatarUrl("")}
                   />
@@ -645,41 +716,40 @@ export default function ClientDashboardClient({
                 )}
               </div>
 
-              <div className="flex-1 space-y-2 w-full">
-                <p className="text-xs font-bold text-slate-800">
-                  🖼️ {isAm ? "የፕሮፋይል ፎቶ / አይከን" : "Profile Photo / Icon"}
+              <div className="flex-1 space-y-2">
+                <p className="text-xs font-extrabold text-slate-800">
+                  🖼️ {isAm ? "የፕሮፋይል ፎቶ (Profile Photo)" : "Profile Photo"}
                 </p>
                 <div className="flex flex-wrap items-center gap-2">
-                  <label className="cursor-pointer px-3 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-xs font-bold text-slate-700">
-                    {isAm ? "ፎቶ ምረጥ" : "Choose Photo"}
-                    <input
-                      type="file"
-                      accept="image/*"
-                      onChange={handleAvatarFileChange}
-                      className="hidden"
-                    />
-                  </label>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    onChange={handleAvatarFileChange}
+                    className="hidden"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition"
+                  >
+                    📷 {isAm ? "ፎቶ ምረጥ / ቀይር" : "Choose / Change Photo"}
+                  </button>
                   {avatarUrl && (
                     <button
                       type="button"
                       onClick={() => setAvatarUrl("")}
-                      className="px-3 py-1.5 rounded-lg bg-red-50 text-red-600 hover:bg-red-100 text-xs font-bold"
+                      className="px-3 py-2 rounded-xl bg-red-50 text-red-600 hover:bg-red-100 text-xs font-bold transition"
                     >
-                      {isAm ? "አጥፋ" : "Remove"}
+                      {isAm ? "ፎቶ አጥፋ" : "Remove"}
                     </button>
                   )}
                 </div>
-                <input
-                  type="text"
-                  value={avatarUrl}
-                  onChange={(e) => setAvatarUrl(e.target.value)}
-                  placeholder={
-                    isAm
-                      ? "ወይም የፎቶ ሊንክ (URL) እዚህ ያስገቡ"
-                      : "Or paste an image URL here"
-                  }
-                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs"
-                />
+                <p className="text-[11px] text-slate-500">
+                  {isAm
+                    ? "JPG, PNG ወይም WebP ፎቶ ይምረጡ (እስከ 1MB)"
+                    : "Choose a JPG, PNG, or WebP photo (max 1MB)"}
+                </p>
               </div>
             </div>
 
@@ -712,6 +782,19 @@ export default function ClientDashboardClient({
                   className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:ring-2 focus:ring-sky-500 outline-none"
                 />
               </div>
+            </div>
+
+            {/* Email (Read-only) */}
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                {isAm ? "ኢሜይል (አይቀየርም)" : "Email Address"}
+              </label>
+              <input
+                type="email"
+                value={customer.email}
+                disabled
+                className="w-full rounded-xl border border-slate-200 bg-slate-100 px-3.5 py-2.5 text-sm text-slate-500 cursor-not-allowed"
+              />
             </div>
 
             {/* City & Address */}
@@ -762,7 +845,13 @@ export default function ClientDashboardClient({
             </div>
 
             {message && (
-              <p className="text-xs font-semibold text-slate-800 bg-slate-50 p-3 rounded-xl border border-slate-200">
+              <p
+                className={`text-xs font-semibold p-3 rounded-xl border ${
+                  message.startsWith("✅")
+                    ? "bg-emerald-50 text-emerald-800 border-emerald-200"
+                    : "bg-red-50 text-red-800 border-red-200"
+                }`}
+              >
                 {message}
               </p>
             )}
@@ -777,8 +866,8 @@ export default function ClientDashboardClient({
                   ? "በማስቀመጥ ላይ..."
                   : "Saving..."
                 : isAm
-                ? "ለውጦችን አስቀምጥ"
-                : "Save Changes"}
+                ? "💾 ለውጦችን አስቀምጥ"
+                : "💾 Save Changes"}
             </button>
           </form>
         )}
