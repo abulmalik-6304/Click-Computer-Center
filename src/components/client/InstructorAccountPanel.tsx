@@ -1,7 +1,8 @@
-// src/components/client/InstructorAccountPanel.tsx
+// src/components/client/InstructorAccountPanel.tsx (Header & Student Enroll Action)
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 
 export default function InstructorAccountPanel() {
   const [loading, setLoading] = useState(true);
@@ -12,6 +13,7 @@ export default function InstructorAccountPanel() {
   const [instructor, setInstructor] = useState<any>(null);
   const [courses, setCourses] = useState<any[]>([]);
   const [students, setStudents] = useState<any[]>([]);
+  const [myEnrollments, setMyEnrollments] = useState<any[]>([]);
 
   const [form, setForm] = useState({
     fullName: "",
@@ -24,25 +26,44 @@ export default function InstructorAccountPanel() {
   async function loadInstructorPortal() {
     setLoading(true);
     try {
-      const res = await fetch("/api/client/instructor", { cache: "no-store" });
-      if (!res.ok) {
-        setLoading(false);
-        return;
+      const [instRes, meRes] = await Promise.all([
+        fetch("/api/client/instructor", { cache: "no-store" }),
+        fetch("/api/client/me", { cache: "no-store" }),
+      ]);
+
+      if (instRes.ok) {
+        const data = await instRes.json();
+        if (data.instructor) {
+          setInstructor(data.instructor);
+          setForm({
+            fullName: data.instructor.fullName || "",
+            phone: data.instructor.phone || "",
+            specialization: data.instructor.specialization || "",
+            photoUrl: data.instructor.photoUrl || "",
+            revenueShareMode:
+              data.instructor.revenueShareMode || "independent_50_50",
+          });
+        }
+        if (Array.isArray(data.courses)) setCourses(data.courses);
+        if (Array.isArray(data.students)) setStudents(data.students);
       }
-      const data = await res.json();
-      if (data.instructor) {
-        setInstructor(data.instructor);
-        setForm({
-          fullName: data.instructor.fullName || "",
-          phone: data.instructor.phone || "",
-          specialization: data.instructor.specialization || "",
-          photoUrl: data.instructor.photoUrl || "",
-          revenueShareMode:
-            data.instructor.revenueShareMode || "independent_50_50",
-        });
+
+      if (meRes.ok) {
+        const meData = await meRes.json();
+        const email = meData?.customer?.email;
+        if (email) {
+          const enrRes = await fetch(
+            `/api/courses/enroll?email=${encodeURIComponent(email)}`,
+            { cache: "no-store" }
+          );
+          if (enrRes.ok) {
+            const enrData = await enrRes.json();
+            if (Array.isArray(enrData.enrollments)) {
+              setMyEnrollments(enrData.enrollments);
+            }
+          }
+        }
       }
-      if (Array.isArray(data.courses)) setCourses(data.courses);
-      if (Array.isArray(data.students)) setStudents(data.students);
     } catch {}
     setLoading(false);
   }
@@ -83,7 +104,7 @@ export default function InstructorAccountPanel() {
   if (loading) {
     return (
       <div className="bg-white rounded-2xl border border-slate-200 p-6 text-xs text-slate-500">
-        ⏳ የአሰልጣኝ ክፍል በመጫን ላይ...
+        ⏳ የስልጠና እና የአሰልጣኝ ክፍል በመጫን ላይ...
       </div>
     );
   }
@@ -98,25 +119,25 @@ export default function InstructorAccountPanel() {
 
   return (
     <div className="space-y-6">
-      {/* Brand Header Card (Orange + Deep Slate + Emerald) */}
+      {/* Brand Header Card with Quick Enroll CTA for Students */}
       <div className="rounded-2xl bg-gradient-to-r from-slate-900 via-slate-800 to-orange-950 text-white p-6 border border-orange-500/30 shadow-md">
         <div className="flex flex-wrap items-center justify-between gap-4">
-          <div>
+          <div className="space-y-1.5">
             <span className="inline-block px-3 py-1 rounded-full text-[11px] font-bold bg-orange-500 text-white">
-              👨‍🏫 አሰልጣኝ ክፍል (Instructor Portal)
+              🎓 ስልጠና & አሰልጣኝ ክፍል (Courses & Instructor)
             </span>
-            <h2 className="text-xl font-bold mt-2">
+            <h2 className="text-xl font-bold">
               {!instructor
-                ? "አሰልጣኝ መሆን ይፈልጋሉ?"
+                ? "ስልጠና ይውሰዱ ወይም አሰልጣኝ ለመሆን ያመልክቱ"
                 : isApproved
                 ? `እንኳን ደህና መጡ — ${instructor.fullName}`
                 : isBlocked
                 ? "የአሰልጣኝ አካውንት ታግዷል"
                 : "የአሰልጣኝ ማመልከቻ በመጠባበቅ ላይ"}
             </h2>
-            <p className="text-xs text-slate-300 mt-1">
+            <p className="text-xs text-slate-300 max-w-2xl">
               {!instructor
-                ? "በዚሁ አካውንትዎ አሰልጣኝ ለመሆን ያመልክቱ፤ ፍቃድ ሲያገኙ ኮርሶች፣ ተማሪዎች እና የ50% ገቢ ዳሽቦርድ ይከፈትልዎታል።"
+                ? "ለመሰልጠን ከዚህ በታች ያለውን የምዝገባ ቁልፍ ይጫኑ፤ ወይም አሰልጣኝ መሆን ከፈለጉ በዚሁ አካውንትዎ ያመልክቱ።"
                 : isApproved
                 ? `የ50% የገቢ ድርሻዎ: ${availableShare.toLocaleString()} ETB · የተመደቡ ኮርሶች: ${
                     courses.length
@@ -125,16 +146,63 @@ export default function InstructorAccountPanel() {
             </p>
           </div>
 
-          {isApproved && (
-            <div className="bg-white/10 backdrop-blur rounded-2xl px-4 py-3 text-right border border-orange-400/30">
-              <p className="text-[11px] text-orange-200">50% ቀሪ ገቢ (Balance)</p>
-              <p className="text-xl font-extrabold text-orange-400">
-                {availableShare.toLocaleString()} ETB
-              </p>
-            </div>
-          )}
+          <div className="flex flex-wrap items-center gap-3">
+            {isApproved && (
+              <div className="bg-white/10 backdrop-blur rounded-2xl px-4 py-2.5 text-right border border-orange-400/30">
+                <p className="text-[11px] text-orange-200">50% ቀሪ ገቢ</p>
+                <p className="text-lg font-extrabold text-orange-400">
+                  {availableShare.toLocaleString()} ETB
+                </p>
+              </div>
+            )}
+
+            <Link
+              href="/courses"
+              className="px-4 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow transition flex items-center gap-2"
+            >
+              <span>📝</span>
+              <span>ኮርስ ለመመዝገብ ይሂዱ (Enroll)</span>
+            </Link>
+          </div>
         </div>
       </div>
+
+      {/* Student's Own Course Enrollments (if any) */}
+      {myEnrollments.length > 0 && (
+        <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-3">
+          <div className="flex items-center justify-between">
+            <h3 className="font-bold text-slate-900 text-sm">
+              🎓 የተመዘገቡባቸው ኮርሶች ({myEnrollments.length})
+            </h3>
+            <Link
+              href="/courses"
+              className="text-xs font-bold text-orange-600 hover:text-orange-700"
+            >
+              + ሌላ ኮርስ ይመዝገቡ
+            </Link>
+          </div>
+          <div className="grid sm:grid-cols-2 gap-3 text-xs">
+            {myEnrollments.map((enr) => (
+              <Link
+                key={enr.enrollmentId}
+                href={`/courses/${enr.courseId}`}
+                className="p-3.5 rounded-xl border border-slate-200 hover:border-orange-400 bg-slate-50 flex items-center justify-between gap-2 transition"
+              >
+                <div>
+                  <p className="font-bold text-slate-900">{enr.courseTitle}</p>
+                  <p className="text-slate-500 mt-0.5">
+                    ሁኔታ: <strong>{enr.enrollmentStatus}</strong> · ውጤት:{" "}
+                    {enr.score ? `${enr.score}/100` : "—"}
+                  </p>
+                </div>
+                <span className="px-2.5 py-1 rounded-lg bg-orange-500 text-white font-bold shrink-0">
+                  ክፈት →
+                </span>
+              </Link>
+            ))}
+          </div>
+        </div>
+      )}
 
       {msg && (
         <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-300 text-emerald-900 text-xs font-semibold">
@@ -147,7 +215,7 @@ export default function InstructorAccountPanel() {
         </div>
       )}
 
-      {/* Approved Instructor Dashboard (Assigned Courses & Active Students) */}
+      {/* Approved Instructor Dashboard */}
       {isApproved && (
         <div className="grid md:grid-cols-2 gap-4">
           <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-3">
@@ -217,7 +285,7 @@ export default function InstructorAccountPanel() {
         </div>
       )}
 
-      {/* Instructor Application / Settings Form (No re-login needed) */}
+      {/* Instructor Application / Settings Form */}
       {!isBlocked && (
         <form
           onSubmit={handleSubmit}
