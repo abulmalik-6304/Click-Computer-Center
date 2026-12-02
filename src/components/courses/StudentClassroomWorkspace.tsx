@@ -6,7 +6,7 @@ import Link from "next/link";
 import {
   extractYouTubeId,
   getClassroomAccessState,
-} from "@/lib/training-workspace";
+} from "@/lib/classroom-helpers";
 
 export default function StudentClassroomWorkspace({
   enrollment,
