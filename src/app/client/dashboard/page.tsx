@@ -273,10 +273,8 @@ export default function ClientDashboardPage() {
   return (
     <LanguageProvider>
       <div className="bg-slate-50 text-slate-900">
-        {/* Main Website Top Menu */}
-        <PublicNav />
+        <PublicNav/>
 
-        {/* Dashboard Section Below Top Menu Inside the Website */}
         <div className="max-w-6xl mx-auto px-4 sm:px-6 py-6 space-y-6">
           {loading ? (
             <div className="bg-white rounded-2xl border border-sky-100 p-8 text-sm text-slate-500">
@@ -284,7 +282,6 @@ export default function ClientDashboardPage() {
             </div>
           ) : (
             <>
-              {/* Blue Brand Header Inside Main Website */}
               <div className="rounded-2xl bg-gradient-to-r from-blue-900 via-blue-800 to-sky-700 text-white p-5 sm:p-6 shadow-sm flex flex-wrap items-center justify-between gap-4 no-print">
                 <div className="flex items-center gap-4">
                   {settingsForm.photoUrl || client?.photoUrl ? (
@@ -314,16 +311,10 @@ export default function ClientDashboardPage() {
                 </div>
 
                 <div className="flex flex-wrap gap-2 text-xs">
-                  <Link
-                    href="/courses"
-                    className="px-4 py-2.5 rounded-xl bg-white text-blue-900 hover:bg-sky-50 font-extrabold shadow-2xs"
-                  >
+                  <Link className="px-4 py-2.5 rounded-xl bg-white text-blue-900 hover:bg-sky-50 font-extrabold shadow-2xs" href="/courses">
                     🎓 በኮርስ ይመዝገቡ
                   </Link>
-                  <Link
-                    href="/store"
-                    className="px-4 py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-white font-bold"
-                  >
+                  <Link className="px-4 py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-white font-bold" href="/store">
                     🛍️ ዕቃ ይግዙ
                   </Link>
                   <button
@@ -342,7 +333,6 @@ export default function ClientDashboardPage() {
                 </div>
               )}
 
-              {/* Dashboard Navigation Tabs */}
               <div className="flex flex-wrap gap-2 border-b border-sky-100 pb-3 text-xs font-bold no-print">
                 <button
                   type="button"
@@ -435,7 +425,6 @@ export default function ClientDashboardPage() {
                 </button>
               </div>
 
-              {/* 1. OVERVIEW */}
               {tab === "overview" && (
                 <div className="space-y-6">
                   <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
@@ -517,7 +506,6 @@ export default function ClientDashboardPage() {
                 </div>
               )}
 
-              {/* 2. PHYSICAL ORDERS */}
               {tab === "orders" && (
                 <div className="print-report bg-white rounded-2xl border border-sky-100 p-5 space-y-3 text-xs">
                   <h2 className="font-bold text-blue-950 text-base">
@@ -553,7 +541,6 @@ export default function ClientDashboardPage() {
                 </div>
               )}
 
-              {/* 3. DIGITAL ORDERS */}
               {tab === "digital" && (
                 <div className="print-report bg-white rounded-2xl border border-sky-100 p-5 space-y-3 text-xs">
                   <h2 className="font-bold text-blue-950 text-base">
@@ -590,17 +577,13 @@ export default function ClientDashboardPage() {
                 </div>
               )}
 
-              {/* 4. TRAINING PAYMENTS & CERTIFICATES */}
               {tab === "training" && (
                 <div className="print-report bg-white rounded-2xl border border-sky-100 p-5 space-y-4 text-xs">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <h2 className="font-bold text-blue-950 text-base">
                       🎓 የስልጠና ክፍያ እና ሰርትፊኬት ፋይሎች
                     </h2>
-                    <Link
-                      href="/courses"
-                      className="px-3.5 py-2 rounded-xl bg-blue-600 text-white font-bold no-print"
-                    >
+                    <Link className="px-3.5 py-2 rounded-xl bg-blue-600 text-white font-bold no-print" href="/courses">
                       ➕ አዲስ ኮርስ ይመዝገቡ
                     </Link>
                   </div>
@@ -650,10 +633,7 @@ export default function ClientDashboardPage() {
                               🏫 የመማሪያ ክፍል
                             </button>
                             {enr.certificateStatus === "issued" && (
-                              <Link
-                                href={`/courses/certificate/${enr.enrollmentId}`}
-                                className="px-3 py-1.5 rounded-lg bg-sky-700 text-white font-bold"
-                              >
+                              <Link className="px-3 py-1.5 rounded-lg bg-sky-700 text-white font-bold" href="{`/courses/certificate/${enr.enrollmentId}`}">
                                 🏆 ሰርትፊኬት ፋይል / ፕሪንት
                               </Link>
                             )}
@@ -665,23 +645,16 @@ export default function ClientDashboardPage() {
                 </div>
               )}
 
-              {/* 5. CLASSROOM */}
               {tab === "classroom" && (
                 <div className="space-y-4">
                   {activeEnrollment ? (
-                    <StudentClassroomWorkspace
-                      enrollment={activeEnrollment}
-                      course={activeCourse}
-                    />
+                    <StudentClassroomWorkspace course="{activeCourse}" enrollment="{activeEnrollment}"/>
                   ) : (
                     <div className="bg-white rounded-2xl border border-sky-100 p-6 text-center space-y-3 text-xs">
                       <p className="font-bold text-slate-800">
                         በመጀመሪያ በስልጠና ኮርስ ይመዝገቡ።
                       </p>
-                      <Link
-                        href="/courses"
-                        className="inline-block px-4 py-2 rounded-xl bg-blue-600 text-white font-bold"
-                      >
+                      <Link className="inline-block px-4 py-2 rounded-xl bg-blue-600 text-white font-bold" href="/courses">
                         🎓 ወደ ኮርስ ምዝገባ ይሂዱ
                       </Link>
                     </div>
@@ -689,15 +662,10 @@ export default function ClientDashboardPage() {
                 </div>
               )}
 
-              {/* 6. INSTRUCTOR APPLICATION & WORKSPACE */}
               {tab === "instructor" && (
                 <div className="space-y-6">
                   {isApprovedInstructor ? (
-                    <InstructorTeachingWorkspace
-                      instructorId={instructorProfile.instructorId}
-                      instructorName={instructorProfile.fullName}
-                      courses={
-                        instructorCourses.length > 0
+                    <InstructorTeachingWorkspace courses="{" instructorCourses.length instructorId="{instructorProfile.instructorId}" instructorName="{instructorProfile.fullName}"> 0
                           ? instructorCourses
                           : courses
                       }
@@ -803,7 +771,6 @@ export default function ClientDashboardPage() {
                 </div>
               )}
 
-              {/* 7. MESSAGES FROM ADMIN / SYSTEM */}
               {tab === "messages" && (
                 <div className="bg-white rounded-2xl border border-sky-100 p-5 space-y-3 text-xs">
                   <h2 className="font-bold text-blue-950 text-base">
@@ -832,7 +799,6 @@ export default function ClientDashboardPage() {
                 </div>
               )}
 
-              {/* 8. SETTINGS: PROFILE PHOTO UPLOAD, ADDRESS, BANK ACCOUNT & 50% REVENUE */}
               {tab === "settings" && (
                 <form
                   onSubmit={handleSaveSettings}
@@ -1026,15 +992,8 @@ export default function ClientDashboardPage() {
           )}
         </div>
 
-        {/* Main Website Footer */}
-        <PublicFooter />
+        <PublicFooter/>
       </div>
     </LanguageProvider>
   );
 }
-```[cite: 1]
-
-<ElicitationsGroup message="ቀጣይ ልንቀጥልባቸው የምንችላቸው ክፍሎች፦">
-  <Elicitation label="የአሰልጣኝ ፖርታል API ሙሉ ኮድ" query="የአሰልጣኝነት ማመልከቻ፣ የጸደቁ አሰልጣኞች ዳሽቦርድ፣ የ50% የገቢ ድርሻ እና የተማሪዎች ሊስት የሚያመጣ የ src/app/api/courses/instructor-portal/route.ts ሙሉ ኮድ ስጠኝ።"/>
-  <Elicitation label="የሰርትፊኬት ገጽ ሙሉ ኮድ" query="የተማሪውን ፕሮፋይል ፎቶ እና ውጤት አካቶ የሚታተም የ src/app/courses/certificate/[id]/page.tsx ሙሉ ኮድ ስጠኝ።"/>
-</ElicitationsGroup>
