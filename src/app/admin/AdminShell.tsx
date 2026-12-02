@@ -29,6 +29,7 @@ const NAV = [
   { href: "/admin/documents", label: "Document Vault", icon: "📁", roles: ["owner", "manager"] },
   { href: "/admin/digital-products", label: "Digital Products", icon: "💎", roles: ["owner", "manager"] },
   { href: "/admin/digital-orders", label: "Digital Orders", icon: "🛒", roles: ["owner", "manager"], badgeKey: "digitalOrders" as const },
+  { href: "/admin/courses", label: "Courses & Training", icon: "🎓", roles: ["owner", "manager", "instructor"], badgeKey: "courseEnrollments" as const },
   { href: "/admin/announcements", label: "Announcements", icon: "📢", roles: ["owner", "manager", "employee", "staff"], badgeKey: "announcements" as const },
   { href: "/admin/staff", label: "Staff & Badges", icon: "🏅", roles: ["owner", "manager"] },
 ];
