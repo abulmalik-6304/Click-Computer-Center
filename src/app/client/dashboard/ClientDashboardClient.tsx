@@ -1,12 +1,17 @@
 // src/app/client/dashboard/ClientDashboardClient.tsx
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useLanguage } from "@/components/public/LanguageProvider";
 
-type TabKey = "orders" | "courses" | "notifications" | "settings";
+type TabKey =
+  | "orders"
+  | "courses"
+  | "instructor"
+  | "notifications"
+  | "settings";
 
 function isValidPhoneClient(phone: string): boolean {
   const cleaned = phone.replace(/[\s\-()]/g, "");
@@ -40,10 +45,55 @@ export default function ClientDashboardClient({
   const [address, setAddress] = useState(customer.address || "");
   const [avatarUrl, setAvatarUrl] = useState(customer.avatarUrl || "");
   const [about, setAbout] = useState(customer.about || "");
+  const [bankName, setBankName] = useState(customer.bankName || "");
+  const [accountName, setAccountName] = useState(
+    customer.accountName || customer.fullName || ""
+  );
+  const [accountNumber, setAccountNumber] = useState(
+    customer.accountNumber || ""
+  );
+
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Instructor Application & Revenue Portal state
+  const [instructorProfile, setInstructorProfile] = useState<any>(null);
+  const [instructorStudents, setInstructorStudents] = useState<any[]>([]);
+  const [applyForm, setApplyForm] = useState({
+    fullName: customer.fullName || "",
+    phone: customer.phone || "",
+    specialization: "",
+    revenueShareMode: "independent_50_50" as "internal" | "independent_50_50",
+    assignedCourseIds: [] as string[],
+  });
+  const [submittingInstructor, setSubmittingInstructor] = useState(false);
+
+  async function loadInstructorPortal() {
+    try {
+      const res = await fetch("/api/courses/instructor-portal", {
+        cache: "no-store",
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data?.ok && data?.instructor) {
+        setInstructorProfile(data.instructor);
+        setInstructorStudents(
+          Array.isArray(data.students) ? data.students : []
+        );
+        if (data.instructor.bankName) setBankName(data.instructor.bankName);
+        if (data.instructor.accountName)
+          setAccountName(data.instructor.accountName);
+        if (data.instructor.accountNumber)
+          setAccountNumber(data.instructor.accountNumber);
+      }
+    } catch {}
+  }
+
+  useEffect(() => {
+    loadInstructorPortal();
+  }, []);
 
   const approvedOrders = orders.filter((o) =>
     ["approved", "verified", "paid", "completed"].includes(
@@ -63,7 +113,6 @@ export default function ClientDashboardClient({
       ].includes(String(o.status || "").toLowerCase())
   );
 
-  // Client notifications: payment approval, rejection, pending verification, training updates
   const notifications = [
     ...orders.map((o) => {
       const st = String(o.status || "Pending").toLowerCase();
@@ -134,6 +183,16 @@ export default function ClientDashboardClient({
     setAddress(customer.address || "");
     setAvatarUrl(customer.avatarUrl || "");
     setAbout(customer.about || "");
+    setBankName(instructorProfile?.bankName || customer.bankName || "");
+    setAccountName(
+      instructorProfile?.accountName ||
+        customer.accountName ||
+        customer.fullName ||
+        ""
+    );
+    setAccountNumber(
+      instructorProfile?.accountNumber || customer.accountNumber || ""
+    );
     setIsEditing(false);
     setMessage("");
     if (fileInputRef.current) fileInputRef.current.value = "";
@@ -227,6 +286,9 @@ export default function ClientDashboardClient({
           address: address.trim(),
           avatarUrl: avatarUrl.trim(),
           about: about.trim(),
+          bankName: bankName.trim(),
+          accountName: accountName.trim(),
+          accountNumber: accountNumber.trim(),
         }),
       });
       const data = await res.json();
@@ -237,16 +299,61 @@ export default function ClientDashboardClient({
       } else {
         setMessage(
           isAm
-            ? "✅ የግል መረጃዎ በተሳካ ሁኔታ ተቀምጧል!"
-            : "✅ Profile settings saved successfully!"
+            ? "✅ የግል መረጃዎ እና የባንክ መረጃዎ በተሳካ ሁኔታ ተቀምጧል!"
+            : "✅ Profile and bank settings saved successfully!"
         );
         setIsEditing(false);
+        await loadInstructorPortal();
         router.refresh();
       }
     } catch {
       setMessage(isAm ? "❌ የኔትወርክ ችግር" : "❌ Network error");
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function handleInstructorApplication(e: React.FormEvent) {
+    e.preventDefault();
+    setSubmittingInstructor(true);
+    setMessage("");
+    try {
+      const res = await fetch("/api/courses/instructor-portal", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "apply",
+          fullName: applyForm.fullName.trim() || fullName.trim(),
+          phone: applyForm.phone.trim() || phone.trim(),
+          photoUrl: avatarUrl.trim(),
+          specialization: applyForm.specialization.trim(),
+          revenueShareMode: applyForm.revenueShareMode,
+          assignedCourseIds: applyForm.assignedCourseIds,
+          bankName: bankName.trim(),
+          accountName: accountName.trim(),
+          accountNumber: accountNumber.trim(),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        setMessage(
+          `❌ ${
+            data.error ||
+            (isAm ? "ማመልከት አልተሳካም" : "Failed to submit application")
+          }`
+        );
+      } else {
+        setMessage(
+          isAm
+            ? "✅ የአሰልጣኝነት ማመልከቻዎ በስኬት ተልኳል! በአድሚን ሲጸድቅ የ50% የገቢ ክትትል ዳሽቦርድ ይከፈታል።"
+            : "✅ Instructor application submitted! Once approved by admin, your 50% revenue dashboard activates."
+        );
+        await loadInstructorPortal();
+      }
+    } catch {
+      setMessage(isAm ? "❌ የኔትወርክ ችግር" : "❌ Network error");
+    } finally {
+      setSubmittingInstructor(false);
     }
   }
 
@@ -260,7 +367,7 @@ export default function ClientDashboardClient({
     const s = String(status || "Pending").toLowerCase();
     if (["approved", "verified", "paid", "completed", "enrolled"].includes(s)) {
       return (
-        <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+        <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-sky-50 text-blue-800 border border-sky-200">
           ✅ {isAm ? "ተረጋግጧል (Approved)" : status}
         </span>
       );
@@ -285,16 +392,27 @@ export default function ClientDashboardClient({
     .toUpperCase();
 
   const inputClass = isEditing
-    ? "w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:ring-2 focus:ring-sky-500 outline-none"
+    ? "w-full rounded-xl border border-sky-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:ring-2 focus:ring-blue-600 outline-none"
     : "w-full rounded-xl border border-slate-200 bg-slate-100/80 px-3.5 py-2.5 text-sm text-slate-600 cursor-not-allowed outline-none";
 
+  const isApprovedInstructor =
+    instructorProfile &&
+    ["active", "approved"].includes(
+      String(instructorProfile.status || "").toLowerCase()
+    );
+  const is5050Instructor =
+    instructorProfile?.revenueShareMode === "independent_50_50";
+  const earnedBirr = Number(instructorProfile?.balanceEarned || 0);
+  const withdrawnBirr = Number(instructorProfile?.balanceWithdrawn || 0);
+  const availableBirr = Math.max(0, earnedBirr - withdrawnBirr);
+
   return (
-    <main className="min-h-screen bg-slate-50 py-8 px-4 sm:px-6 lg:px-8">
+    <main className="bg-slate-50 py-8 px-4 sm:px-6 lg:px-8">
       <div className="max-w-6xl mx-auto space-y-6">
-        {/* Welcome Banner with Profile Photo */}
-        <div className="bg-gradient-to-r from-sky-700 via-blue-700 to-sky-800 text-white rounded-2xl p-6 shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        {/* Blue Brand Header Inside Main Website */}
+        <div className="bg-gradient-to-r from-blue-900 via-blue-800 to-sky-700 text-white rounded-2xl p-6 shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-center gap-4">
-            <div className="w-16 h-16 rounded-2xl bg-white/15 border border-white/30 flex items-center justify-center overflow-hidden shrink-0">
+            <div className="w-16 h-16 rounded-2xl bg-white/15 border border-sky-300/40 flex items-center justify-center overflow-hidden shrink-0">
               {avatarUrl ? (
                 <img
                   src={avatarUrl}
@@ -340,10 +458,16 @@ export default function ClientDashboardClient({
             >
               💎 {isAm ? "ዲጂታል" : "Digital"}
             </Link>
+            <Link
+              href="/courses"
+              className="px-3.5 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-white text-xs font-bold transition"
+            >
+              🎓 {isAm ? "ስልጠና ይመዝገቡ" : "Enroll Course"}
+            </Link>
             <button
               type="button"
               onClick={handleLogout}
-              className="px-3.5 py-2 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold transition"
+              className="px-3.5 py-2 rounded-xl bg-blue-950/70 hover:bg-blue-950 text-white text-xs font-bold border border-sky-300/30 transition"
             >
               {isAm ? "ውጣ" : "Logout"}
             </button>
@@ -352,23 +476,23 @@ export default function ClientDashboardClient({
 
         {/* Summary Stats */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-          <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+          <div className="bg-white rounded-2xl border border-sky-100 p-4 shadow-2xs">
             <p className="text-xs font-semibold text-slate-500">
               {isAm ? "ጠቅላላ ኦርደሮች" : "Total Orders"}
             </p>
-            <p className="text-2xl font-extrabold text-slate-900 mt-1">
+            <p className="text-2xl font-extrabold text-blue-950 mt-1">
               {orders.length}
             </p>
           </div>
-          <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+          <div className="bg-white rounded-2xl border border-sky-100 p-4 shadow-2xs">
             <p className="text-xs font-semibold text-slate-500">
               {isAm ? "ጸድቋል / ዳውንሎድ" : "Approved / Download"}
             </p>
-            <p className="text-2xl font-extrabold text-emerald-600 mt-1">
+            <p className="text-2xl font-extrabold text-blue-700 mt-1">
               {approvedOrders.length}
             </p>
           </div>
-          <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+          <div className="bg-white rounded-2xl border border-sky-100 p-4 shadow-2xs">
             <p className="text-xs font-semibold text-slate-500">
               {isAm ? "በመጠባበቅ ላይ" : "Pending Payment"}
             </p>
@@ -376,7 +500,7 @@ export default function ClientDashboardClient({
               {pendingOrders.length}
             </p>
           </div>
-          <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+          <div className="bg-white rounded-2xl border border-sky-100 p-4 shadow-2xs">
             <p className="text-xs font-semibold text-slate-500">
               {isAm ? "የተመዘገቡ ኮርሶች" : "Enrolled Courses"}
             </p>
@@ -387,14 +511,14 @@ export default function ClientDashboardClient({
         </div>
 
         {/* Navigation Tabs */}
-        <div className="flex flex-wrap gap-2 bg-white p-2 rounded-2xl border border-slate-200 shadow-sm">
+        <div className="flex flex-wrap gap-2 bg-white p-2 rounded-2xl border border-sky-100 shadow-2xs">
           <button
             type="button"
             onClick={() => setActiveTab("orders")}
             className={`px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition ${
               activeTab === "orders"
-                ? "bg-sky-600 text-white shadow-sm"
-                : "text-slate-600 hover:bg-slate-100"
+                ? "bg-blue-600 text-white shadow-2xs"
+                : "text-slate-600 hover:bg-sky-50"
             }`}
           >
             📦 {isAm ? "ኦርደሮች እና ዳውንሎድ" : "Orders & Downloads"} (
@@ -406,12 +530,31 @@ export default function ClientDashboardClient({
             onClick={() => setActiveTab("courses")}
             className={`px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition ${
               activeTab === "courses"
-                ? "bg-sky-600 text-white shadow-sm"
-                : "text-slate-600 hover:bg-slate-100"
+                ? "bg-blue-600 text-white shadow-2xs"
+                : "text-slate-600 hover:bg-sky-50"
             }`}
           >
-            🎓 {isAm ? "ትምህርት እና ስልጠና" : "My Courses & Training"} (
+            🎓 {isAm ? "ትምህርት፣ ክፍያ & ሰርትፊኬት" : "Courses, Fees & Certs"} (
             {enrollments.length})
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab("instructor")}
+            className={`px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition ${
+              activeTab === "instructor"
+                ? "bg-blue-600 text-white shadow-2xs"
+                : "text-slate-600 hover:bg-sky-50"
+            }`}
+          >
+            👨‍🏫{" "}
+            {isApprovedInstructor
+              ? isAm
+                ? "የአሰልጣኝ & 50% ገቢ"
+                : "Instructor & 50% Share"
+              : isAm
+              ? "ለአሰልጣኝነት አመልክት"
+              : "Apply as Instructor"}
           </button>
 
           <button
@@ -419,8 +562,8 @@ export default function ClientDashboardClient({
             onClick={() => setActiveTab("notifications")}
             className={`px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition ${
               activeTab === "notifications"
-                ? "bg-sky-600 text-white shadow-sm"
-                : "text-slate-600 hover:bg-slate-100"
+                ? "bg-blue-600 text-white shadow-2xs"
+                : "text-slate-600 hover:bg-sky-50"
             }`}
           >
             🔔 {isAm ? "ማሳወቂያዎች" : "Notifications"} ({notifications.length})
@@ -435,30 +578,35 @@ export default function ClientDashboardClient({
             }}
             className={`px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition ml-auto ${
               activeTab === "settings"
-                ? "bg-slate-900 text-white shadow-sm"
-                : "text-slate-600 hover:bg-slate-100"
+                ? "bg-blue-900 text-white shadow-2xs"
+                : "text-slate-600 hover:bg-sky-50"
             }`}
           >
-            ⚙️ {isAm ? "ሴቲንግ" : "Settings"}
+            ⚙️ {isAm ? "ሴቲንግ & ባንክ" : "Settings & Bank"}
           </button>
         </div>
 
         {/* TAB 1: ORDERS, RECEIPTS & DOWNLOADS */}
         {activeTab === "orders" && (
-          <div className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-sm space-y-4">
+          <div className="bg-white rounded-2xl border border-sky-100 p-5 sm:p-6 shadow-2xs space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-lg font-extrabold text-slate-900">
+              <h2 className="text-lg font-extrabold text-blue-950">
                 📦{" "}
                 {isAm
                   ? "የእኔ ኦርደሮች፣ ደረሰኞች እና ዳውንሎዶች"
                   : "My Orders, Receipts & Downloads"}
               </h2>
-              <Link
-                href="/store/digital"
-                className="text-xs font-bold text-sky-700 hover:underline"
-              >
-                + {isAm ? "አዲስ እቃ ይዘዙ" : "Browse More Items"}
-              </Link>
+              <div className="flex gap-3 text-xs font-bold">
+                <Link href="/store" className="text-blue-700 hover:underline">
+                  + {isAm ? "ፊዚካል እቃ" : "Physical Store"}
+                </Link>
+                <Link
+                  href="/store/digital"
+                  className="text-sky-700 hover:underline"
+                >
+                  + {isAm ? "ዲጂታል እቃ" : "Digital Store"}
+                </Link>
+              </div>
             </div>
 
             {orders.length === 0 ? (
@@ -470,7 +618,7 @@ export default function ClientDashboardClient({
                 </p>
                 <Link
                   href="/store/digital"
-                  className="inline-block px-5 py-2.5 rounded-xl bg-sky-600 text-white text-xs font-bold hover:bg-sky-700"
+                  className="inline-block px-5 py-2.5 rounded-xl bg-blue-600 text-white text-xs font-bold hover:bg-blue-700"
                 >
                   {isAm ? "ዲጂታል ሱቅ ይጎብኙ" : "Explore Digital Store"}
                 </Link>
@@ -492,7 +640,7 @@ export default function ClientDashboardClient({
                   return (
                     <div
                       key={order.id}
-                      className="rounded-xl border border-slate-200 p-4 space-y-3 hover:border-sky-300 transition"
+                      className="rounded-xl border border-sky-100 p-4 space-y-3 hover:border-sky-300 transition"
                     >
                       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                         <div className="space-y-1">
@@ -501,7 +649,7 @@ export default function ClientDashboardClient({
                               #{order.id}
                             </span>
                             {renderStatusBadge(order.status)}
-                            <span className="text-xs px-2 py-0.5 rounded bg-slate-100 text-slate-600 font-semibold">
+                            <span className="text-xs px-2 py-0.5 rounded bg-sky-50 text-blue-800 font-semibold">
                               {order.type}
                             </span>
                           </div>
@@ -523,7 +671,7 @@ export default function ClientDashboardClient({
                               href={order.receiptUrl}
                               target="_blank"
                               rel="noreferrer"
-                              className="px-3 py-2 rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-50 text-xs font-bold"
+                              className="px-3 py-2 rounded-lg border border-sky-200 text-blue-900 hover:bg-sky-50 text-xs font-bold"
                             >
                               🧾 {isAm ? "ደረሰኝ እይ" : "View Receipt"}
                             </a>
@@ -534,7 +682,7 @@ export default function ClientDashboardClient({
                               href={order.downloadUrl}
                               target="_blank"
                               rel="noreferrer"
-                              className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm"
+                              className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-2xs"
                             >
                               ⬇️ {isAm ? "ዳውንሎድ አድርግ" : "Download File"}
                             </a>
@@ -553,34 +701,6 @@ export default function ClientDashboardClient({
                           )}
                         </div>
                       </div>
-
-                      {isApproved &&
-                        typeof order.downloadLimit === "number" &&
-                        order.downloadLimit > 0 && (
-                          <div className="text-xs text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2 flex items-center justify-between">
-                            <span>
-                              ✅{" "}
-                              {isAm
-                                ? "ፋይሉ ለማውረድ ዝግጁ ነው"
-                                : "File ready for download"}
-                            </span>
-                            <span className="font-bold">
-                              Downloads: {order.downloadCount ?? 0} /{" "}
-                              {order.downloadLimit}
-                            </span>
-                          </div>
-                        )}
-
-                      {isRejected && (
-                        <div className="text-xs text-red-800 bg-red-50 border border-red-200 rounded-lg px-3 py-2">
-                          ❌{" "}
-                          {order.notes
-                            ? `${isAm ? "ምክንያት" : "Reason"}: ${order.notes}`
-                            : isAm
-                            ? "ክፍያዎ ውድቅ ተደርጓል (Rejected)። እባክዎ የክፍያ መረጃዎን ያረጋግጡ።"
-                            : "Your order was rejected. Please verify your payment details."}
-                        </div>
-                      )}
                     </div>
                   );
                 })}
@@ -589,17 +709,25 @@ export default function ClientDashboardClient({
           </div>
         )}
 
-        {/* TAB 2: COURSES & TRAINING */}
+        {/* TAB 2: COURSES, TRAINING FEES & CERTIFICATES */}
         {activeTab === "courses" && (
           <div className="space-y-6">
-            <div className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-sm space-y-4">
-              <h2 className="text-lg font-extrabold text-slate-900">
-                🎓{" "}
-                {isAm
-                  ? "የተመዘገብኩባቸው ስልጠናዎች እና የክፍያ ሁኔታ"
-                  : "My Enrolled Training & Payment Status"}{" "}
-                ({enrollments.length})
-              </h2>
+            <div className="bg-white rounded-2xl border border-sky-100 p-5 sm:p-6 shadow-2xs space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-lg font-extrabold text-blue-950">
+                  🎓{" "}
+                  {isAm
+                    ? "የተመዘገብኩባቸው ስልጠናዎች፣ ክፍያ እና ሰርትፊኬት"
+                    : "My Enrolled Training, Fees & Certificates"}{" "}
+                  ({enrollments.length})
+                </h2>
+                <Link
+                  href="/courses"
+                  className="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold"
+                >
+                  + {isAm ? "ለስልጠና ይመዝገቡ" : "Enroll in a Course"}
+                </Link>
+              </div>
 
               {enrollments.length === 0 ? (
                 <p className="text-sm text-slate-500">
@@ -629,9 +757,9 @@ export default function ClientDashboardClient({
                         {renderStatusBadge(en.paymentStatus)}
                       </div>
 
-                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-700 bg-white p-2.5 rounded-lg border border-slate-200">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-700 bg-white p-2.5 rounded-lg border border-sky-100">
                         <span>
-                          💳 {isAm ? "የተከፈለ መጠን" : "Paid Amount"}:{" "}
+                          💳 {isAm ? "የተከፈለ የስልጠና ክፍያ" : "Training Fee Paid"}:{" "}
                           <strong>
                             {Number(en.feePaid || 0).toLocaleString()} ETB
                           </strong>
@@ -642,13 +770,29 @@ export default function ClientDashboardClient({
                         </span>
                       </div>
 
+                      {en.certificateUrl && (
+                        <div>
+                          <a
+                            href={en.certificateUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-bold hover:bg-blue-700"
+                          >
+                            🏆{" "}
+                            {isAm
+                              ? "የሰርትፊኬት ፋይል ያውርዱ / ይመልከቱ"
+                              : "View / Download Certificate"}
+                          </a>
+                        </div>
+                      )}
+
                       {en.schedule && (
                         <p className="text-xs text-slate-600">
                           📅 {isAm ? "መርሃ ግብር" : "Schedule"}: {en.schedule}
                         </p>
                       )}
                       {en.notes && (
-                        <p className="text-xs text-slate-700 bg-white p-2.5 rounded-lg border border-slate-200">
+                        <p className="text-xs text-slate-700 bg-white p-2.5 rounded-lg border border-sky-100">
                           💬 {en.notes}
                         </p>
                       )}
@@ -658,8 +802,8 @@ export default function ClientDashboardClient({
               )}
             </div>
 
-            <div className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-sm space-y-4">
-              <h2 className="text-lg font-extrabold text-slate-900">
+            <div className="bg-white rounded-2xl border border-sky-100 p-5 sm:p-6 shadow-2xs space-y-4">
+              <h2 className="text-lg font-extrabold text-blue-950">
                 📚 {isAm ? "ያሉ የትምህርት ኮርሶች" : "Available Courses"} (
                 {courses.length})
               </h2>
@@ -667,12 +811,12 @@ export default function ClientDashboardClient({
                 {courses.map((course) => (
                   <div
                     key={course.courseId || course.titleEn}
-                    className="rounded-xl border border-slate-200 p-4 flex flex-col justify-between hover:border-sky-400 transition"
+                    className="rounded-xl border border-sky-100 p-4 flex flex-col justify-between hover:border-blue-400 transition"
                   >
                     <div>
                       <div className="flex items-center justify-between">
                         <span className="text-2xl">{course.icon || "🎓"}</span>
-                        <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-sky-50 text-sky-700">
+                        <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-sky-50 text-blue-800">
                           {Number(course.fee || 0).toLocaleString()} ETB
                         </span>
                       </div>
@@ -695,23 +839,12 @@ export default function ClientDashboardClient({
                           ? course.durationAm || course.durationEn
                           : course.durationEn || course.durationAm}
                       </span>
-                      {course.youtubePlaylistId ? (
-                        <a
-                          href={`https://www.youtube.com/playlist?list=${course.youtubePlaylistId}`}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="text-xs font-bold text-red-600 hover:underline"
-                        >
-                          ▶ {isAm ? "ቪዲዮዎች" : "Lessons"}
-                        </a>
-                      ) : (
-                        <Link
-                          href="/courses"
-                          className="text-xs font-bold text-sky-700 hover:underline"
-                        >
-                          {isAm ? "ተመዝገብ →" : "Enroll →"}
-                        </Link>
-                      )}
+                      <Link
+                        href="/courses"
+                        className="text-xs font-bold text-blue-700 hover:underline"
+                      >
+                        {isAm ? "ተመዝገብ →" : "Enroll →"}
+                      </Link>
                     </div>
                   </div>
                 ))}
@@ -720,10 +853,187 @@ export default function ClientDashboardClient({
           </div>
         )}
 
-        {/* TAB 3: CLIENT NOTIFICATIONS ONLY */}
+        {/* TAB 3: INSTRUCTOR APPLICATION & 50% REVENUE DASHBOARD */}
+        {activeTab === "instructor" && (
+          <div className="bg-white rounded-2xl border border-sky-100 p-5 sm:p-6 shadow-2xs space-y-5">
+            {isApprovedInstructor ? (
+              <div className="space-y-5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-lg font-extrabold text-blue-950">
+                      👨‍🏫{" "}
+                      {isAm
+                        ? "የአሰልጣኝ ዳሽቦርድ እና የገቢ ክትትል"
+                        : "Instructor Dashboard & Revenue Tracker"}
+                    </h2>
+                    <p className="text-xs text-slate-500">
+                      {is5050Instructor
+                        ? isAm
+                          ? "50% የገቢ ድርሻ (50/50 Revenue Share) — ከ 0 Birr ይጀምራል"
+                          : "50% Revenue Share (50/50) — Starts at 0 Birr"
+                        : "Internal Instructor"}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab("settings")}
+                    className="px-3.5 py-2 rounded-xl bg-sky-50 text-blue-800 border border-sky-200 text-xs font-bold"
+                  >
+                    🏦 {isAm ? "የባንክ አካውንት አስተካክል" : "Update Bank Account"}
+                  </button>
+                </div>
+
+                <div className="grid sm:grid-cols-3 gap-4 text-xs">
+                  <div className="p-4 rounded-2xl bg-sky-50/70 border border-sky-200">
+                    <span className="text-slate-500 block">
+                      {isAm
+                        ? "የአሁኑ ቀሪ ገቢ (50% Share)"
+                        : "Available Balance (50% Share)"}
+                    </span>
+                    <strong className="text-2xl font-extrabold text-blue-900">
+                      {availableBirr.toLocaleString()} Birr
+                    </strong>
+                  </div>
+                  <div className="p-4 rounded-2xl bg-sky-50/70 border border-sky-200">
+                    <span className="text-slate-500 block">
+                      {isAm ? "ጠቅላላ የተገኘ ገቢ" : "Total Earned Share"}
+                    </span>
+                    <strong className="text-2xl font-extrabold text-sky-800">
+                      {earnedBirr.toLocaleString()} Birr
+                    </strong>
+                  </div>
+                  <div className="p-4 rounded-2xl bg-sky-50/70 border border-sky-200">
+                    <span className="text-slate-500 block">
+                      {isAm ? "የተከፈለ / የወጣ" : "Paid / Withdrawn"}
+                    </span>
+                    <strong className="text-2xl font-extrabold text-slate-800">
+                      {withdrawnBirr.toLocaleString()} Birr
+                    </strong>
+                  </div>
+                </div>
+
+                <div className="text-xs text-slate-600">
+                  {isAm
+                    ? `የተመደቡ ሰልጣኞች: ${instructorStudents.length}`
+                    : `Assigned Students: ${instructorStudents.length}`}
+                </div>
+              </div>
+            ) : (
+              <form
+                onSubmit={handleInstructorApplication}
+                className="max-w-2xl space-y-4 text-xs"
+              >
+                <div>
+                  <h2 className="text-lg font-extrabold text-blue-950">
+                    👨‍🏫{" "}
+                    {isAm
+                      ? "ከዚሁ ዳሽቦርድ ለአሰልጣኝነት ያመልክቱ"
+                      : "Apply to Become an Instructor"}
+                  </h2>
+                  <p className="text-slate-500 mt-0.5">
+                    {isAm
+                      ? "የ50% የገቢ ድርሻ መርጠው ሲመዘገቡ የገቢ ክትትል ዳሽቦርድዎ ከ 0 Birr ይጀምራል።"
+                      : "Select 50% revenue share to track your earnings starting at 0 Birr."}
+                  </p>
+                </div>
+
+                {instructorProfile && (
+                  <div className="p-3 rounded-xl bg-sky-50 border border-sky-200 text-blue-950 font-semibold">
+                    ⏳ {isAm ? "የማመልከቻ ሁኔታ" : "Application Status"}:{" "}
+                    <strong>{instructorProfile.status}</strong> ·{" "}
+                    <strong>{availableBirr.toLocaleString()} Birr</strong>
+                  </div>
+                )}
+
+                <div className="grid sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="font-semibold block mb-1">
+                      {isAm ? "ሙሉ ስም *" : "Full Name *"}
+                    </label>
+                    <input
+                      required
+                      value={applyForm.fullName}
+                      onChange={(e) =>
+                        setApplyForm({ ...applyForm, fullName: e.target.value })
+                      }
+                      className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="font-semibold block mb-1">
+                      {isAm ? "ስልክ ቁጥር *" : "Phone Number *"}
+                    </label>
+                    <input
+                      required
+                      value={applyForm.phone}
+                      onChange={(e) =>
+                        setApplyForm({ ...applyForm, phone: e.target.value })
+                      }
+                      className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="font-semibold block mb-1">
+                      {isAm ? "ስፔሻላይዜሽን / ሙያ *" : "Specialization *"}
+                    </label>
+                    <input
+                      required
+                      value={applyForm.specialization}
+                      onChange={(e) =>
+                        setApplyForm({
+                          ...applyForm,
+                          specialization: e.target.value,
+                        })
+                      }
+                      className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="font-semibold block mb-1">
+                      {isAm ? "የገቢ ድርሻ ምርጫ" : "Revenue Share Mode"}
+                    </label>
+                    <select
+                      value={applyForm.revenueShareMode}
+                      onChange={(e) =>
+                        setApplyForm({
+                          ...applyForm,
+                          revenueShareMode: e.target.value as any,
+                        })
+                      }
+                      className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm bg-white"
+                    >
+                      <option value="independent_50_50">
+                        50% የገቢ ድርሻ (50/50 Share — 0 Birr)
+                      </option>
+                      <option value="internal">
+                        {isAm ? "የተቋም አሰልጣኝ (Internal)" : "Internal"}
+                      </option>
+                    </select>
+                  </div>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={submittingInstructor}
+                  className="px-6 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold"
+                >
+                  {submittingInstructor
+                    ? isAm
+                      ? "በመላክ ላይ..."
+                      : "Submitting..."
+                    : isAm
+                    ? "📨 የአሰልጣኝነት ማመልከቻ አስገባ"
+                    : "📨 Submit Instructor Application"}
+                </button>
+              </form>
+            )}
+          </div>
+        )}
+
+        {/* TAB 4: CLIENT NOTIFICATIONS ONLY */}
         {activeTab === "notifications" && (
-          <div className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-sm space-y-4">
-            <h2 className="text-lg font-extrabold text-slate-900">
+          <div className="bg-white rounded-2xl border border-sky-100 p-5 sm:p-6 shadow-2xs space-y-4">
+            <h2 className="text-lg font-extrabold text-blue-950">
               🔔{" "}
               {isAm
                 ? "የክፍያ እና የአካውንት ማሳወቂያዎች"
@@ -740,7 +1050,7 @@ export default function ClientDashboardClient({
                 {notifications.map((n) => (
                   <div
                     key={n.id}
-                    className="rounded-xl border border-slate-200 p-4 bg-slate-50/70 space-y-1"
+                    className="rounded-xl border border-sky-100 p-4 bg-sky-50/40 space-y-1"
                   >
                     <div className="flex items-center justify-between gap-2">
                       <h3 className="text-sm font-bold text-slate-900">
@@ -760,16 +1070,19 @@ export default function ClientDashboardClient({
           </div>
         )}
 
-        {/* TAB 4: SETTINGS (Locked by default until "Edit Profile" is clicked) */}
+        {/* TAB 5: SETTINGS (Profile Photo Upload, Address, Bank Name, Account Name & Account Number) */}
         {activeTab === "settings" && (
           <form
             onSubmit={handleSaveProfile}
-            className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-sm max-w-2xl space-y-5"
+            className="bg-white rounded-2xl border border-sky-100 p-5 sm:p-6 shadow-2xs max-w-2xl space-y-5"
           >
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
-                <h2 className="text-lg font-extrabold text-slate-900">
-                  ⚙️ {isAm ? "ሴቲንግ እና ፕሮፋይል" : "Settings & Profile"}
+                <h2 className="text-lg font-extrabold text-blue-950">
+                  ⚙️{" "}
+                  {isAm
+                    ? "ሴቲንግ፣ ፕሮፋይል እና የባንክ መረጃ"
+                    : "Settings, Profile & Bank Details"}
                 </h2>
                 <p className="text-xs text-slate-500 mt-0.5">
                   {isEditing
@@ -786,81 +1099,87 @@ export default function ClientDashboardClient({
                 <button
                   type="button"
                   onClick={handleStartEditing}
-                  className="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold shadow-sm transition shrink-0"
+                  className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-2xs transition shrink-0"
                 >
                   ✏️ {isAm ? "Edit Profile" : "Edit Profile"}
                 </button>
               ) : (
-                <span className="px-3 py-1 rounded-full bg-amber-50 text-amber-700 border border-amber-200 text-xs font-bold">
+                <span className="px-3 py-1 rounded-full bg-sky-50 text-blue-800 border border-sky-200 text-xs font-bold">
                   🔓 {isAm ? "Editing Active" : "Editing Active"}
                 </span>
               )}
             </div>
 
-            {/* Profile Photo Card */}
-            <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4 p-4 rounded-2xl bg-slate-50 border border-slate-200">
-              <div className="w-20 h-20 rounded-2xl bg-sky-100 border border-sky-200 flex items-center justify-center overflow-hidden shrink-0 shadow-xs">
+            {/* Profile Photo File Upload Card */}
+            <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4 p-4 rounded-2xl bg-sky-50/50 border border-sky-100">
+              <div className="w-20 h-20 rounded-2xl bg-sky-100 border border-sky-200 flex items-center justify-center overflow-hidden shrink-0">
                 {avatarUrl ? (
                   <img
                     src={avatarUrl}
                     alt={fullName || "Profile"}
                     className="w-full h-full object-cover"
-                    onError={() => setAvatarUrl("")}
                   />
                 ) : (
-                  <span className="text-3xl font-extrabold text-sky-700">
+                  <span className="text-3xl font-extrabold text-blue-700">
                     {initials}
                   </span>
                 )}
               </div>
 
               <div className="flex-1 space-y-2">
-                <p className="text-xs font-extrabold text-slate-800">
-                  🖼️ {isAm ? "የፕሮፋይል ፎቶ (Profile Photo)" : "Profile Photo"}
+                <p className="text-sm font-bold text-slate-900">
+                  {isAm ? "የፕሮፋይል ፎቶ Upload" : "Profile Photo Upload"}
                 </p>
-                <div className="flex flex-wrap items-center gap-2">
+                <p className="text-xs text-slate-500">
+                  {isAm
+                    ? "JPG, PNG, WEBP ወይም GIF (ከ 5MB ያነሰ)።"
+                    : "JPG, PNG, WEBP or GIF (max 5MB)."}
+                </p>
+                <div className="flex flex-wrap items-center gap-2 pt-1">
                   <input
                     ref={fileInputRef}
                     type="file"
-                    accept="image/png,image/jpeg,image/webp"
-                    disabled={!isEditing || uploadingAvatar}
+                    accept="image/jpeg,image/png,image/webp,image/gif"
                     onChange={handleAvatarFileChange}
+                    disabled={!isEditing || uploadingAvatar || saving}
                     className="hidden"
                   />
                   <button
                     type="button"
-                    disabled={!isEditing || uploadingAvatar}
+                    disabled={!isEditing || uploadingAvatar || saving}
                     onClick={() => fileInputRef.current?.click()}
-                    className="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition disabled:opacity-40 disabled:cursor-not-allowed"
+                    className={
+                      isEditing
+                        ? "px-3.5 py-2 rounded-xl bg-blue-600 text-white hover:bg-blue-700 text-xs font-bold transition disabled:opacity-50"
+                        : "px-3.5 py-2 rounded-xl bg-slate-200 text-slate-500 text-xs font-bold cursor-not-allowed"
+                    }
                   >
                     {uploadingAvatar
                       ? isAm
                         ? "⏳ በመጫን ላይ..."
                         : "⏳ Uploading..."
                       : isAm
-                      ? "📷 ፎቶ ምረጥ / ቀይር"
-                      : "📷 Choose / Change Photo"}
+                      ? "📷 ፎቶ ምረጥና Upload አድርግ"
+                      : "📷 Choose & Upload Photo"}
                   </button>
                   {avatarUrl && (
                     <button
                       type="button"
-                      disabled={!isEditing || uploadingAvatar}
+                      disabled={!isEditing || uploadingAvatar || saving}
                       onClick={() => setAvatarUrl("")}
-                      className="px-3 py-2 rounded-xl bg-red-50 text-red-600 hover:bg-red-100 text-xs font-bold transition disabled:opacity-40 disabled:cursor-not-allowed"
+                      className={
+                        isEditing
+                          ? "px-3 py-2 rounded-xl border border-red-200 text-red-600 hover:bg-red-50 text-xs font-bold transition"
+                          : "px-3 py-2 rounded-xl border border-slate-200 text-slate-400 text-xs font-bold cursor-not-allowed"
+                      }
                     >
-                      {isAm ? "ፎቶ አጥፋ" : "Remove"}
+                      {isAm ? "አስወግድ" : "Remove"}
                     </button>
                   )}
                 </div>
-                <p className="text-[11px] text-slate-500">
-                  {isAm
-                    ? "JPG, PNG ወይም WebP ፎቶ ይምረጡ (በቀጥታ ወደ storage ተጭኖ ሊንኩ ይቀመጣል)"
-                    : "Choose a JPG, PNG, or WebP photo (uploaded directly to storage)"}
-                </p>
               </div>
             </div>
 
-            {/* Required Full Name & Valid Phone */}
             <div className="grid sm:grid-cols-2 gap-4">
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">
@@ -869,11 +1188,9 @@ export default function ClientDashboardClient({
                 <input
                   type="text"
                   required
-                  disabled={!isEditing}
-                  readOnly={!isEditing}
+                  disabled={!isEditing || saving}
                   value={fullName}
                   onChange={(e) => setFullName(e.target.value)}
-                  placeholder={isAm ? "ሙሉ ስምዎን ያስገቡ" : "Enter full name"}
                   className={inputClass}
                 />
               </div>
@@ -885,47 +1202,24 @@ export default function ClientDashboardClient({
                 <input
                   type="tel"
                   required
-                  disabled={!isEditing}
-                  readOnly={!isEditing}
+                  disabled={!isEditing || saving}
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
-                  placeholder={
-                    isAm ? "0912345678 ወይም +2519..." : "0912345678 or +2519..."
-                  }
+                  placeholder="0912345678"
                   className={inputClass}
                 />
               </div>
-            </div>
 
-            {/* Email (Always Read-only) */}
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
-                {isAm ? "ኢሜይል (አይቀየርም)" : "Email Address"}
-              </label>
-              <input
-                type="email"
-                value={customer.email}
-                disabled
-                readOnly
-                className="w-full rounded-xl border border-slate-200 bg-slate-100 px-3.5 py-2.5 text-sm text-slate-500 cursor-not-allowed"
-              />
-            </div>
-
-            {/* City & Address */}
-            <div className="grid sm:grid-cols-2 gap-4">
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">
                   {isAm ? "ከተማ" : "City"}
                 </label>
                 <input
                   type="text"
-                  disabled={!isEditing}
-                  readOnly={!isEditing}
+                  disabled={!isEditing || saving}
                   value={city}
                   onChange={(e) => setCity(e.target.value)}
-                  placeholder={
-                    isAm ? "ለምሳሌ፡ ቻግኒ / አዲስ አበባ" : "e.g. Chagni / Addis Ababa"
-                  }
+                  placeholder={isAm ? "አዲስ አበባ" : "Addis Ababa"}
                   className={inputClass}
                 />
               </div>
@@ -936,75 +1230,122 @@ export default function ClientDashboardClient({
                 </label>
                 <input
                   type="text"
-                  disabled={!isEditing}
-                  readOnly={!isEditing}
+                  disabled={!isEditing || saving}
                   value={address}
                   onChange={(e) => setAddress(e.target.value)}
-                  placeholder={isAm ? "ቀበሌ / ሰፈር" : "Kebele / Street"}
+                  placeholder={
+                    isAm ? "ክፍለ ከተማ / ወረዳ / ቦታ" : "Sub-city / Woreda / Area"
+                  }
                   className={inputClass}
                 />
               </div>
             </div>
 
-            {/* About / Bio */}
+            {/* Bank Details Registration & Update */}
+            <div className="p-4 rounded-2xl bg-sky-50/50 border border-sky-200 space-y-3">
+              <p className="text-xs font-bold text-blue-950">
+                🏦{" "}
+                {isAm
+                  ? "የባንክ መረጃ (Bank Name, Account Name & Account Number)"
+                  : "Bank Account Details"}
+              </p>
+              <div className="grid sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    {isAm ? "የባንክ ስም" : "Bank Name"}
+                  </label>
+                  <input
+                    type="text"
+                    disabled={!isEditing || saving}
+                    value={bankName}
+                    onChange={(e) => setBankName(e.target.value)}
+                    placeholder="CBE / Telebirr / Dashen"
+                    className={inputClass}
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    {isAm ? "የአካውንት ስም" : "Account Name"}
+                  </label>
+                  <input
+                    type="text"
+                    disabled={!isEditing || saving}
+                    value={accountName}
+                    onChange={(e) => setAccountName(e.target.value)}
+                    placeholder={isAm ? "የባንክ አካውንት ስም" : "Account Holder Name"}
+                    className={inputClass}
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    {isAm ? "የአካውንት ቁጥር" : "Account Number"}
+                  </label>
+                  <input
+                    type="text"
+                    disabled={!isEditing || saving}
+                    value={accountNumber}
+                    onChange={(e) => setAccountNumber(e.target.value)}
+                    placeholder="1000..."
+                    className={inputClass}
+                  />
+                </div>
+              </div>
+            </div>
+
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1">
-                {isAm ? "ስለ እኔ / አጭር መግለጫ" : "About / Bio"}
+                {isAm ? "አጭር መግለጫ / Bio" : "Short Bio / Note"}
               </label>
               <textarea
-                rows={3}
-                disabled={!isEditing}
-                readOnly={!isEditing}
+                rows={2}
+                disabled={!isEditing || saving}
                 value={about}
                 onChange={(e) => setAbout(e.target.value)}
                 placeholder={
                   isAm
-                    ? "ስለራስዎ ወይም ስለ ስራዎ የተወሰነ ነገር እዚህ ይጻፉ..."
-                    : "Write a short note about yourself..."
+                    ? "ስለ እርስዎ አጭር ማስታወሻ..."
+                    : "A short note about yourself..."
                 }
                 className={inputClass}
               />
             </div>
 
             {message && (
-              <p
-                className={`text-xs font-semibold p-3 rounded-xl border ${
-                  message.startsWith("✅")
-                    ? "bg-emerald-50 text-emerald-800 border-emerald-200"
-                    : message.startsWith("⏳")
-                    ? "bg-sky-50 text-sky-800 border-sky-200"
-                    : "bg-red-50 text-red-800 border-red-200"
-                }`}
-              >
+              <p className="text-xs font-bold text-blue-900 bg-sky-50 border border-sky-200 rounded-xl px-3.5 py-2.5">
                 {message}
               </p>
             )}
 
-            {isEditing && (
-              <div className="flex flex-wrap items-center gap-3 pt-1">
-                <button
-                  type="submit"
-                  disabled={saving || uploadingAvatar}
-                  className="px-6 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs sm:text-sm font-bold transition disabled:opacity-50"
-                >
-                  {saving
-                    ? isAm
-                      ? "በማስቀመጥ ላይ..."
-                      : "Saving..."
-                    : isAm
-                    ? "💾 ለውጦችን አስቀምጥ"
-                    : "💾 Save Changes"}
-                </button>
+            <div className="flex flex-wrap items-center gap-3 pt-1">
+              <button
+                type="submit"
+                disabled={!isEditing || saving || uploadingAvatar}
+                className={
+                  isEditing
+                    ? "px-6 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold shadow-2xs transition disabled:opacity-50"
+                    : "px-6 py-2.5 rounded-xl bg-slate-200 text-slate-400 text-sm font-bold cursor-not-allowed"
+                }
+              >
+                {saving
+                  ? isAm
+                    ? "በማስቀመጥ ላይ..."
+                    : "Saving..."
+                  : isAm
+                  ? "ለውጦችን አስቀምጥ"
+                  : "Save Changes"}
+              </button>
+
+              {isEditing && (
                 <button
                   type="button"
                   disabled={saving || uploadingAvatar}
                   onClick={handleCancelEditing}
-                  className="px-4 py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs sm:text-sm font-bold transition disabled:opacity-50"
+                  className="px-4 py-2.5 rounded-xl border border-slate-300 text-slate-700 hover:bg-slate-50 text-xs font-bold transition"
                 >
-                  {isAm ? "ሰርዝ (Cancel)" : "Cancel"}
+                  {isAm ? "ሰርዝ" : "Cancel"}
                 </button>
-              </div>
-            )}
+              )}
+            </div>
           </form>
         )}
       </div>
