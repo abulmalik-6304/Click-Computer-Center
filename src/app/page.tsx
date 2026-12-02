@@ -6,7 +6,6 @@ import Hero from "@/components/public/Hero";
 import DigitalProductsPreview from "@/components/public/DigitalProductsPreview";
 import PhysicalProductsPreview from "@/components/public/PhysicalProductsPreview";
 import ProductSidebar from "@/components/public/ProductSidebar";
-import HomepageInteractiveShell from "@/components/public/HomepageInteractiveShell";
 import Link from "next/link";
 import { BUSINESS_INFO, HOMEPAGE_STATS } from "@/lib/public-constants";
 import { getSheet, SHEETS } from "@/lib/google-sheets";
@@ -24,7 +23,6 @@ interface DigitalPromoBanner {
 
 async function getHomeData() {
   try {
-    // 1. Posters + Separate Digital Promo GIF
     let posters: any[] = [];
     let digitalPromo: DigitalPromoBanner | null = null;
 
@@ -74,7 +72,6 @@ async function getHomeData() {
       digitalPromo = null;
     }
 
-    // 2. Digital Products (active & showOnWeb)
     let digital: any[] = [];
     try {
       const digSheet = await getSheet("Digital_Products_TBL");
@@ -102,7 +99,6 @@ async function getHomeData() {
       digital = [];
     }
 
-    // 3. Physical Products (from Web_Products_TBL + Inventory_TBL)
     let physical: any[] = [];
     try {
       const webSheet = await getSheet("Web_Products_TBL");
@@ -151,108 +147,100 @@ export default async function HomePage() {
 
   return (
     <LanguageProvider>
-      <HomepageInteractiveShell>
-        <PublicNav />
+      <PublicNav />
 
-        {/* HERO + SIDEBAR (Matched to Click Computer Blue & Orange Brand) */}
-        <section className="bg-gradient-to-br from-slate-950 via-sky-950 to-blue-950 text-white">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 lg:py-14">
-            <div className="grid lg:grid-cols-3 gap-6 items-start">
-              <div className="lg:col-span-2">
-                <Hero posters={posters} />
-              </div>
-              <div className="lg:col-span-1">
-                <ProductSidebar products={physical} />
-              </div>
+      <section className="bg-gradient-to-br from-slate-950 via-sky-950 to-blue-950 text-white">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 lg:py-14">
+          <div className="grid lg:grid-cols-3 gap-6 items-start">
+            <div className="lg:col-span-2">
+              <Hero posters={posters} />
+            </div>
+            <div className="lg:col-span-1">
+              <ProductSidebar products={physical} />
             </div>
           </div>
-        </section>
+        </div>
+      </section>
 
-        {/* 1. TOP: DIGITAL PRODUCTS (Animated by Category) */}
-        {digital.length > 0 && <DigitalProductsPreview products={digital} />}
+      {digital.length > 0 && <DigitalProductsPreview products={digital} />}
 
-        {/* 2. BOTTOM: PHYSICAL PRODUCTS (Animated by Category) */}
-        {physical.length > 0 && <PhysicalProductsPreview products={physical} />}
+      {physical.length > 0 && <PhysicalProductsPreview products={physical} />}
 
-        {/* STATS */}
-        <section className="bg-white py-14 border-t border-slate-100">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-6 text-center">
-              {HOMEPAGE_STATS.map((stat) => (
-                <div
-                  key={stat.label}
-                  className="p-5 rounded-2xl bg-slate-50 border border-slate-200/70"
-                >
-                  <div className="text-4xl mb-2">{stat.icon}</div>
-                  <div className="text-3xl font-extrabold text-sky-700">
-                    {stat.value}
-                  </div>
-                  <div className="text-sm font-medium text-slate-600 mt-1">
-                    {stat.label}
-                  </div>
+      <section className="bg-white py-14 border-t border-slate-100">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-6 text-center">
+            {HOMEPAGE_STATS.map((stat) => (
+              <div
+                key={stat.label}
+                className="p-5 rounded-2xl bg-slate-50 border border-slate-200/70"
+              >
+                <div className="text-4xl mb-2">{stat.icon}</div>
+                <div className="text-3xl font-extrabold text-sky-700">
+                  {stat.value}
                 </div>
-              ))}
-            </div>
+                <div className="text-sm font-medium text-slate-600 mt-1">
+                  {stat.label}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {digitalPromo?.active && digitalPromo.imageUrl && (
+        <section className="bg-slate-50 py-8 border-t border-slate-200/70">
+          <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8">
+            <Link
+              href={digitalPromo.linkUrl || "/store/digital"}
+              className="block relative rounded-2xl overflow-hidden border border-slate-200 bg-slate-900 shadow-md group"
+            >
+              <img
+                src={digitalPromo.imageUrl}
+                alt={digitalPromo.title || "Digital Store Promotion"}
+                className="w-full h-36 sm:h-48 object-cover group-hover:scale-[1.01] transition-transform duration-300"
+              />
+              <span className="absolute top-2.5 right-2.5 px-2.5 py-0.5 rounded-full bg-black/65 backdrop-blur-sm text-[11px] font-bold text-amber-300 border border-white/15">
+                ✨ PROMO
+              </span>
+            </Link>
           </div>
         </section>
+      )}
 
-        {/* BOTTOM PROMO GIF BANNER (Only when Active in Admin) */}
-        {digitalPromo?.active && digitalPromo.imageUrl && (
-          <section className="bg-slate-50 py-8 border-t border-slate-200/70">
-            <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8">
-              <Link
-                href={digitalPromo.linkUrl || "/store/digital"}
-                className="block relative rounded-2xl overflow-hidden border border-slate-200 bg-slate-900 shadow-md group"
-              >
-                <img
-                  src={digitalPromo.imageUrl}
-                  alt={digitalPromo.title || "Digital Store Promotion"}
-                  className="w-full h-36 sm:h-48 object-cover group-hover:scale-[1.01] transition-transform duration-300"
-                />
-                <span className="absolute top-2.5 right-2.5 px-2.5 py-0.5 rounded-full bg-black/65 backdrop-blur-sm text-[11px] font-bold text-amber-300 border border-white/15">
-                  ✨ PROMO
-                </span>
-              </Link>
-            </div>
-          </section>
-        )}
-
-        {/* CTA */}
-        <section className="bg-gradient-to-r from-sky-700 via-blue-800 to-slate-950 py-14">
-          <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 text-center text-white">
-            <h2 className="text-3xl sm:text-4xl font-extrabold mb-3">
-              Ready to Get Started?
-            </h2>
-            <p className="text-base sm:text-lg text-sky-100 mb-8">
-              Visit us in {BUSINESS_INFO.city} or reach out today.
-            </p>
-            <div className="flex flex-wrap gap-3 justify-center">
-              <a
-                href={BUSINESS_INFO.whatsappUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="px-6 py-3 bg-white text-sky-800 font-bold rounded-xl hover:bg-sky-50 transition shadow-sm"
-              >
-                💬 WhatsApp Us
-              </a>
-              <a
-                href={`tel:${BUSINESS_INFO.phone1.replace(/\s/g, "")}`}
-                className="px-6 py-3 bg-sky-900/60 backdrop-blur text-white font-semibold rounded-xl border border-white/20 hover:bg-sky-900/80 transition"
-              >
-                📞 {BUSINESS_INFO.phone1}
-              </a>
-              <Link
-                href="/contact"
-                className="px-6 py-3 bg-orange-500 hover:bg-orange-600 text-white font-bold rounded-xl transition shadow-sm"
-              >
-                Contact Form →
-              </Link>
-            </div>
+      <section className="bg-gradient-to-r from-sky-700 via-blue-800 to-slate-950 py-14">
+        <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 text-center text-white">
+          <h2 className="text-3xl sm:text-4xl font-extrabold mb-3">
+            Ready to Get Started?
+          </h2>
+          <p className="text-base sm:text-lg text-sky-100 mb-8">
+            Visit us in {BUSINESS_INFO.city} or reach out today.
+          </p>
+          <div className="flex flex-wrap gap-3 justify-center">
+            <a
+              href={BUSINESS_INFO.whatsappUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="px-6 py-3 bg-white text-sky-800 font-bold rounded-xl hover:bg-sky-50 transition shadow-sm"
+            >
+              💬 WhatsApp Us
+            </a>
+            <a
+              href={`tel:${BUSINESS_INFO.phone1.replace(/\s/g, "")}`}
+              className="px-6 py-3 bg-sky-900/60 backdrop-blur text-white font-semibold rounded-xl border border-white/20 hover:bg-sky-900/80 transition"
+            >
+              📞 {BUSINESS_INFO.phone1}
+            </a>
+            <Link
+              href="/contact"
+              className="px-6 py-3 bg-orange-500 hover:bg-orange-600 text-white font-bold rounded-xl transition shadow-sm"
+            >
+              Contact Form →
+            </Link>
           </div>
-        </section>
+        </div>
+      </section>
 
-        <PublicFooter />
-      </HomepageInteractiveShell>
+      <PublicFooter />
     </LanguageProvider>
   );
 }
