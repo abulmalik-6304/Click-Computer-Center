@@ -23,6 +23,11 @@ function computeGrade(score: number): string {
   return "F";
 }
 
+function getEffectiveEnrolledDate(o: any): string {
+  const raw = String(o.Enrolled_Date || o.Enrolled_At || "").trim();
+  return raw ? raw.slice(0, 10) : "";
+}
+
 async function resolveAccess(session: any) {
   const role = normalizeRole(session?.user?.role);
   if (role === "owner" || role === "manager") {
@@ -39,7 +44,7 @@ async function resolveAccess(session: any) {
   if (!inst) return { allowed: false, isAdmin: false, instructor: null };
 
   const status = String(inst.get("Status") || "active").toLowerCase();
-  if (status !== "active") {
+  if (status !== "active" && status !== "approved") {
     return { allowed: false, isAdmin: false, instructor: null };
   }
 
@@ -50,6 +55,10 @@ async function resolveAccess(session: any) {
       id: String(inst.get("Instructor_ID") || ""),
       name: String(inst.get("Full_Name") || ""),
       assignedCourseIds: String(inst.get("Assigned_Course_IDs") || "")
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean),
+      assignedBatchIds: String(inst.get("Assigned_Batch_IDs") || "")
         .split(",")
         .map((s) => s.trim())
         .filter(Boolean),
@@ -85,6 +94,9 @@ export async function GET() {
         photoUrl: String(o.Photo_URL || ""),
         courseId: String(o.Course_ID || ""),
         courseTitle: String(o.Course_Title || ""),
+        batchId: String(o.Batch_ID || ""),
+        startDate: String(o.Start_Date || ""),
+        endDate: String(o.End_Date || ""),
         studyMode: String(o.Study_Mode || ""),
         totalFee: Number(o.Total_Fee || 0),
         installment1: Number(o.Installment_1 || 0),
@@ -98,19 +110,23 @@ export async function GET() {
         instructorId: String(o.Instructor_ID || ""),
         score: String(o.Score || ""),
         grade: String(o.Grade || ""),
+        assessmentsJson: String(o.Assessments_JSON || "[]"),
         instructorRemark: String(o.Instructor_Remark || ""),
         certificateId: String(o.Certificate_ID || ""),
         certificateStatus: String(o.Certificate_Status || "pending"),
         certificateIssuedAt: String(o.Certificate_Issued_At || ""),
+        enrolledDate: getEffectiveEnrolledDate(o),
         enrolledAt: String(o.Enrolled_At || ""),
       };
     });
 
     if (!access.isAdmin && access.instructor) {
       const allowedCourses = new Set(access.instructor.assignedCourseIds);
+      const allowedBatches = new Set(access.instructor.assignedBatchIds);
       enrollments = enrollments.filter(
         (e) =>
           allowedCourses.has(e.courseId) ||
+          (e.batchId && allowedBatches.has(e.batchId)) ||
           e.instructorId === access.instructor?.id
       );
     }
@@ -139,6 +155,111 @@ export async function PUT(req: NextRequest) {
 
   try {
     const body = await req.json();
+
+    // 1. Batch cohort start date + SMS notification
+    if (body.action === "start_batch_cohort") {
+      if (!access.isAdmin) {
+        return NextResponse.json({ error: "Admin only" }, { status: 403 });
+      }
+      const courseId = String(body.courseId || "").trim();
+      const startDate = String(body.startDate || "").trim();
+      const endDate = String(body.endDate || "").trim();
+      const fromDate = String(body.enrolledFromDate || "").trim();
+      const toDate = String(body.enrolledToDate || "").trim();
+      const instructorId = String(body.instructorId || "").trim();
+      const smsNote = String(body.smsNote || "").trim();
+
+      if (!courseId || !startDate) {
+        return NextResponse.json(
+          { error: "courseId and startDate are required" },
+          { status: 400 }
+        );
+      }
+
+      const sheet = await ensureEnrollmentsSheet();
+      const rows = await sheet.getRows();
+      const now = new Date().toISOString();
+      const batchId = `BATCH-${startDate.replace(/-/g, "")}-${courseId
+        .slice(0, 8)
+        .toUpperCase()}`;
+
+      let updatedCount = 0;
+      const notifiedStudents: Array<{
+        enrollmentId: string;
+        name: string;
+        phone: string;
+      }> = [];
+
+      for (const row of rows) {
+        const o = row.toObject() as any;
+        if (String(o.Course_ID || "").trim() !== courseId) continue;
+
+        const enrDate = getEffectiveEnrolledDate(o);
+        if (fromDate && (!enrDate || enrDate < fromDate)) continue;
+        if (toDate && (!enrDate || enrDate > toDate)) continue;
+
+        row.set("Batch_ID", batchId);
+        row.set("Start_Date", startDate);
+        if (endDate) row.set("End_Date", endDate);
+        if (instructorId) row.set("Instructor_ID", instructorId);
+
+        const defaultNotice = `ስልጠናው የሚጀምርበት ቀን ${startDate} ነው (${batchId}).`;
+        row.set("Instructor_Remark", smsNote || defaultNotice);
+        row.set("Updated_At", now);
+        await row.save();
+
+        updatedCount += 1;
+        notifiedStudents.push({
+          enrollmentId: String(o.Enrollment_ID || ""),
+          name: String(o.Student_Name || ""),
+          phone: String(o.Phone || ""),
+        });
+      }
+
+      invalidateSheetCache(ENROLLMENTS_SHEET);
+      return NextResponse.json({
+        ok: true,
+        batchId,
+        startDate,
+        updatedCount,
+        notifiedStudents,
+      });
+    }
+
+    // 2. Block / Unblock an entire Batch
+    if (body.action === "block_batch" || body.action === "unblock_batch") {
+      if (!access.isAdmin) {
+        return NextResponse.json({ error: "Admin only" }, { status: 403 });
+      }
+      const batchId = String(body.batchId || "").trim();
+      if (!batchId) {
+        return NextResponse.json(
+          { error: "batchId is required" },
+          { status: 400 }
+        );
+      }
+      const sheet = await ensureEnrollmentsSheet();
+      const rows = await sheet.getRows();
+      const now = new Date().toISOString();
+      let updatedCount = 0;
+
+      for (const row of rows) {
+        if (String(row.get("Batch_ID") || "").trim() === batchId) {
+          row.set(
+            "Enrollment_Status",
+            body.action === "block_batch" ? "blocked" : "approved"
+          );
+          row.set("Updated_At", now);
+          await row.save();
+          updatedCount += 1;
+        }
+      }
+
+      invalidateSheetCache(ENROLLMENTS_SHEET);
+      return NextResponse.json({ ok: true, batchId, updatedCount });
+    }
+
+    // 3. Individual enrollment update
     const enrollmentId = String(body.enrollmentId || "").trim();
     if (!enrollmentId) {
       return NextResponse.json(
@@ -159,7 +280,7 @@ export async function PUT(req: NextRequest) {
       );
     }
 
-    // አሰልጣኝ ከሆነ የውጤት ፍቃድ እና የኮርስ ባለቤትነት ይፈተሻል
+    // አሰልጣኝ ከሆነ የውጤት ፍቃድ እና የኮርስ/ባች ባለቤትነት ይፈተሻል
     if (!access.isAdmin) {
       if (!access.instructor?.canGrade) {
         return NextResponse.json(
@@ -168,9 +289,16 @@ export async function PUT(req: NextRequest) {
         );
       }
       const courseId = String(row.get("Course_ID") || "");
-      if (!access.instructor.assignedCourseIds.includes(courseId)) {
+      const batchId = String(row.get("Batch_ID") || "");
+      const assignedInstId = String(row.get("Instructor_ID") || "");
+      const hasAccessToRow =
+        access.instructor.assignedCourseIds.includes(courseId) ||
+        (batchId && access.instructor.assignedBatchIds.includes(batchId)) ||
+        (assignedInstId && assignedInstId === access.instructor.id);
+
+      if (!hasAccessToRow) {
         return NextResponse.json(
-          { error: "You are not assigned to this course." },
+          { error: "You are not assigned to this course or batch." },
           { status: 403 }
         );
       }
@@ -181,6 +309,9 @@ export async function PUT(req: NextRequest) {
           "Grade",
           body.grade || (!isNaN(numScore) ? computeGrade(numScore) : "")
         );
+      }
+      if (body.assessmentsJson !== undefined) {
+        row.set("Assessments_JSON", String(body.assessmentsJson));
       }
       if (body.instructorRemark !== undefined) {
         row.set("Instructor_Remark", String(body.instructorRemark));
@@ -202,6 +333,11 @@ export async function PUT(req: NextRequest) {
     if (body.nationalIdOrCode !== undefined)
       row.set("National_ID_Or_Code", body.nationalIdOrCode);
     if (body.photoUrl !== undefined) row.set("Photo_URL", body.photoUrl);
+    if (body.batchId !== undefined) row.set("Batch_ID", body.batchId);
+    if (body.startDate !== undefined) row.set("Start_Date", body.startDate);
+    if (body.endDate !== undefined) row.set("End_Date", body.endDate);
+    if (body.enrolledDate !== undefined)
+      row.set("Enrolled_Date", body.enrolledDate);
     if (body.studyMode !== undefined) row.set("Study_Mode", body.studyMode);
     if (body.enrollmentStatus !== undefined)
       row.set("Enrollment_Status", body.enrollmentStatus);
@@ -250,13 +386,16 @@ export async function PUT(req: NextRequest) {
     row.set("Remaining_Balance", remainingBalance);
     row.set("Payment_Status", paymentStatus);
 
-    // ክፍያ ከተጀመረ እና ገና pending ከሆነ በራስ-ሰር approved ያደርገዋል
     if (
       paidAmount > 0 &&
       String(row.get("Enrollment_Status") || "pending") === "pending" &&
       body.enrollmentStatus === undefined
     ) {
       row.set("Enrollment_Status", "approved");
+    }
+
+    if (body.assessmentsJson !== undefined) {
+      row.set("Assessments_JSON", String(body.assessmentsJson));
     }
 
     // 📝 ውጤት (Score & Grade)
@@ -296,6 +435,47 @@ export async function PUT(req: NextRequest) {
     invalidateSheetCache(ENROLLMENTS_SHEET);
 
     return NextResponse.json({ ok: true });
+  } catch (e: any) {
+    return NextResponse.json({ error: e.message }, { status: 500 });
+  }
+}
+
+export async function DELETE(req: NextRequest) {
+  const session = await getServerSession(authOptions);
+  if (!session)
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  const access = await resolveAccess(session);
+  if (!access.allowed || !access.isAdmin) {
+    return NextResponse.json({ error: "Admin only" }, { status: 403 });
+  }
+
+  try {
+    const enrollmentId = String(
+      req.nextUrl.searchParams.get("enrollmentId") || ""
+    ).trim();
+    if (!enrollmentId) {
+      return NextResponse.json(
+        { error: "Enrollment ID required" },
+        { status: 400 }
+      );
+    }
+
+    const sheet = await ensureEnrollmentsSheet();
+    const rows = await sheet.getRows();
+    const row = rows.find(
+      (r) => String(r.get("Enrollment_ID") || "").trim() === enrollmentId
+    );
+    if (!row) {
+      return NextResponse.json(
+        { error: "Enrollment not found" },
+        { status: 404 }
+      );
+    }
+
+    await row.delete();
+    invalidateSheetCache(ENROLLMENTS_SHEET);
+    return NextResponse.json({ ok: true, deletedId: enrollmentId });
   } catch (e: any) {
     return NextResponse.json({ error: e.message }, { status: 500 });
   }
