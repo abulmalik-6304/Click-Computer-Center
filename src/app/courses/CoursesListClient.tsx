@@ -2,8 +2,13 @@
 "use client";
 
 import CoursesSection from "@/components/public/CoursesSection";
+import type { WebCourse } from "@/lib/web-courses";
 
-export default function CoursesListClient() {
+export default function CoursesListClient({
+  initialCourses,
+}: {
+  initialCourses?: WebCourse[];
+}) {
   return (
     <main className="min-h-screen bg-slate-50">
       <div className="bg-gradient-to-br from-slate-900 via-emerald-950 to-slate-900 text-white py-16">
@@ -16,7 +21,7 @@ export default function CoursesListClient() {
           </p>
         </div>
       </div>
-      <CoursesSection />
+      <CoursesSection courses={initialCourses} />
     </main>
   );
 }
