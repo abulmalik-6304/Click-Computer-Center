@@ -1,255 +1,701 @@
 // src/app/client/dashboard/page.tsx
-import { redirect } from "next/navigation";
-import { getServerClientSession } from "@/lib/client-auth";
-import { getSheet, SHEETS } from "@/lib/google-sheets";
-import { LanguageProvider } from "@/components/public/LanguageProvider";
-import PublicNav from "@/components/public/PublicNav";
-import PublicFooter from "@/components/public/PublicFooter";
-import ClientDashboardClient from "./ClientDashboardClient";
+"use client";
 
-export const dynamic = "force-dynamic";
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import StudentClassroomWorkspace from "@/components/courses/StudentClassroomWorkspace";
+import InstructorTeachingWorkspace from "@/components/courses/InstructorTeachingWorkspace";
 
-function normalizePhone(val: unknown): string {
-  return String(val || "").replace(/[\s\-()]/g, "");
-}
+export default function ClientDashboardPage() {
+  const [loading, setLoading] = useState(true);
+  const [client, setClient] = useState<any>(null);
+  const [enrollments, setEnrollments] = useState<any[]>([]);
+  const [courses, setCourses] = useState<any[]>([]);
+  const [instructorProfile, setInstructorProfile] = useState<any>(null);
+  const [instructorStudents, setInstructorStudents] = useState<any[]>([]);
 
-export default async function ClientDashboardPage() {
-  const session = await getServerClientSession();
-  if (!session) {
-    redirect("/client/login?next=/client/dashboard");
-  }
+  const [activeSection, setActiveSection] = useState<
+    "overview" | "classroom" | "instructor" | "profile"
+  >("overview");
+  const [selectedEnrollmentId, setSelectedEnrollmentId] = useState<string>("");
 
-  let customerData: any = {
-    customerId: session.customerId,
-    fullName: session.fullName,
-    email: session.email,
-    phone: session.phone || "",
-    address: "",
-    city: session.city || "",
-    avatarUrl: "",
-    about: "",
-    status: "Active",
-  };
+  // Instructor Application Form State
+  const [applyForm, setApplyForm] = useState({
+    fullName: "",
+    phone: "",
+    photoUrl: "",
+    specialization: "",
+    revenueShareMode: "independent_50_50" as "internal" | "independent_50_50",
+    assignedCourseIds: [] as string[],
+  });
+  const [applying, setApplying] = useState(false);
+  const [bannerMsg, setBannerMsg] = useState("");
 
-  try {
-    const custSheet = await getSheet(SHEETS.WEB_CUSTOMERS);
-    const rows = await custSheet.getRows();
-    const found = rows.find(
-      (r) =>
-        String(r.get("Customer_ID") || "").trim() === session.customerId ||
-        String(r.get("Email") || "").trim().toLowerCase() ===
-          session.email.toLowerCase()
-    );
-    if (found) {
-      customerData = {
-        customerId: String(found.get("Customer_ID") || session.customerId).trim(),
-        fullName: String(found.get("Full_Name") || session.fullName).trim(),
-        email: String(found.get("Email") || session.email).trim(),
-        phone: String(found.get("Phone") || session.phone || "").trim(),
-        address: String(found.get("Address") || "").trim(),
-        city: String(found.get("City") || session.city || "").trim(),
-        avatarUrl: String(found.get("Avatar_URL") || "").trim(),
-        about: String(found.get("About") || "").trim(),
-        status: String(found.get("Status") || "Active").trim(),
-      };
-    }
-  } catch {
-    /* fallback */
-  }
+  async function loadDashboard() {
+    setLoading(true);
+    try {
+      const [accRes, crsRes] = await Promise.all([
+        fetch("/api/client/account", { cache: "no-store" }),
+        fetch("/api/courses", { cache: "no-store" }),
+      ]);
 
-  const custId = customerData.customerId.trim();
-  const emailLower = customerData.email.trim().toLowerCase();
-  const phoneClean = normalizePhone(customerData.phone);
+      const accData = await accRes.json();
+      const crsData = await crsRes.json();
 
-  // 1. Digital Orders from Digital_Orders_TBL (with Download_Token, Status, Notes)
-  let digitalOrders: any[] = [];
-  try {
-    const digOrderSheet = await getSheet("Digital_Orders_TBL");
-    const rows = await digOrderSheet.getRows();
-    digitalOrders = rows
-      .filter((r) => {
-        const rCustId = String(r.get("Customer_ID") || "").trim();
-        const rEmail = String(r.get("Customer_Email") || "")
-          .trim()
-          .toLowerCase();
-        const rPhone = normalizePhone(r.get("Customer_Phone"));
-        return (
-          (custId && rCustId && rCustId === custId) ||
-          (emailLower && rEmail && rEmail === emailLower) ||
-          (phoneClean && rPhone && rPhone === phoneClean)
-        );
-      })
-      .map((r, idx) => {
-        const statusRaw = String(r.get("Status") || "pending").trim();
-        const statusLower = statusRaw.toLowerCase();
-        const token = String(r.get("Download_Token") || "").trim();
-        const downloadCount = Number(r.get("Download_Count") || 0);
-        const rawLimit = r.get("Download_Limit");
-        const downloadLimit =
-          rawLimit === undefined || rawLimit === null || String(rawLimit).trim() === ""
-            ? 0
-            : Number(rawLimit || 0);
+      if (accRes.status === 401 || !accData.ok) {
+        setClient(null);
+        setLoading(false);
+        return;
+      }
 
-        const canDownload =
-          statusLower === "approved" &&
-          Boolean(token) &&
-          (downloadLimit <= 0 || downloadCount < downloadLimit);
+      setClient(accData.client || null);
+      const enrList = Array.isArray(accData.enrollments)
+        ? accData.enrollments
+        : [];
+      setEnrollments(enrList);
+      if (enrList[0]?.enrollmentId && !selectedEnrollmentId) {
+        setSelectedEnrollmentId(enrList[0].enrollmentId);
+      }
 
-        return {
-          id: String(r.get("Order_ID") || `DIG-ORD-${idx + 1}`).trim(),
-          productId: String(r.get("Product_ID") || "").trim(),
-          itemName: String(r.get("Product_Title") || "Digital Product").trim(),
-          type: "Digital",
-          amount: Number(r.get("Payment_Amount") || r.get("Price") || 0),
-          paymentMethod: String(r.get("Payment_Method") || "").trim(),
-          paymentReference: String(r.get("Payment_Reference") || "").trim(),
-          status: statusRaw,
-          statusLower,
-          downloadToken: token,
-          downloadUrl: canDownload
-            ? `/api/download/${encodeURIComponent(token)}`
-            : "",
-          downloadCount,
-          downloadLimit,
-          date: String(r.get("Created_At") || r.get("Approved_At") || "").trim(),
-          notes: String(r.get("Notes") || "").trim(),
-        };
-      })
-      .reverse();
-  } catch {
-    digitalOrders = [];
-  }
-
-  // 2. Other Orders / Payments from SHEETS.PAYMENTS
-  let otherOrders: any[] = [];
-  try {
-    const paySheet = await getSheet(SHEETS.PAYMENTS);
-    const rows = await paySheet.getRows();
-    otherOrders = rows
-      .filter((r) => {
-        const rEmail = String(
-          r.get("Email") || r.get("Customer_Email") || ""
-        )
-          .trim()
-          .toLowerCase();
-        const rCustId = String(r.get("Customer_ID") || "").trim();
-        const rPhone = normalizePhone(r.get("Phone") || r.get("Customer_Phone"));
-        return (
-          (custId && rCustId && rCustId === custId) ||
-          (emailLower && rEmail && rEmail === emailLower) ||
-          (phoneClean && rPhone && rPhone === phoneClean)
-        );
-      })
-      .map((r, idx) => {
-        const statusRaw = String(r.get("Status") || "Pending").trim();
-        return {
-          id: String(
-            r.get("Payment_ID") || r.get("Order_ID") || `ORD-${idx + 1}`
-          ).trim(),
-          itemName: String(
-            r.get("Item_Name") ||
-              r.get("Product_Name") ||
-              r.get("Description") ||
-              "Order"
-          ).trim(),
-          type: String(r.get("Type") || r.get("Order_Type") || "Order").trim(),
-          amount: Number(r.get("Amount") || r.get("Total") || 0),
-          status: statusRaw,
-          statusLower: statusRaw.toLowerCase(),
-          receiptUrl: String(
-            r.get("Receipt_URL") || r.get("Proof_URL") || ""
-          ).trim(),
-          downloadUrl: String(
-            r.get("Download_URL") || r.get("File_URL") || ""
-          ).trim(),
-          date: String(r.get("Date") || r.get("Created_At") || "").trim(),
-          notes: String(r.get("Notes") || "").trim(),
-        };
-      })
-      .reverse();
-  } catch {
-    otherOrders = [];
-  }
-
-  const orders = [...digitalOrders, ...otherOrders];
-
-  // 3. Courses from Web_Courses_TBL
-  let courses: any[] = [];
-  try {
-    const courseSheet = await getSheet(SHEETS.WEB_COURSES);
-    const rows = await courseSheet.getRows();
-    courses = rows
-      .filter((r) => {
-        const st = String(r.get("Status") || "Active").trim().toLowerCase();
-        return st !== "inactive" && st !== "archived";
-      })
-      .map((r) => ({
-        courseId: String(r.get("Course_ID") || "").trim(),
-        titleAm: String(r.get("Title_Am") || "").trim(),
-        titleEn: String(r.get("Title_En") || "").trim(),
-        descriptionAm: String(r.get("Description_Am") || "").trim(),
-        descriptionEn: String(r.get("Description_En") || "").trim(),
-        icon: String(r.get("Icon") || "🎓").trim(),
-        durationAm: String(r.get("Duration_Am") || "").trim(),
-        durationEn: String(r.get("Duration_En") || "").trim(),
-        levelAm: String(r.get("Level_Am") || "").trim(),
-        levelEn: String(r.get("Level_En") || "").trim(),
-        fee: Number(r.get("Fee") || 0),
-        youtubePlaylistId: String(r.get("YouTube_Playlist_ID") || "").trim(),
+      setApplyForm((prev) => ({
+        ...prev,
+        fullName: accData.client?.fullName || prev.fullName,
+        phone: accData.client?.phone || prev.phone,
+        photoUrl: accData.client?.photoUrl || prev.photoUrl,
       }));
-  } catch {
-    courses = [];
+
+      if (Array.isArray(crsData.courses)) {
+        setCourses(crsData.courses);
+      }
+
+      // Check Instructor Status / Portal Access
+      const instRes = await fetch("/api/courses/instructor-portal", {
+        cache: "no-store",
+      });
+      if (instRes.ok) {
+        const instData = await instRes.json();
+        if (instData.ok && instData.instructor) {
+          setInstructorProfile(instData.instructor);
+          setInstructorStudents(
+            Array.isArray(instData.students) ? instData.students : []
+          );
+        }
+      }
+    } catch {}
+    setLoading(false);
   }
 
-  // 4. Enrollments / Course Registrations from SHEETS.TRAINING
-  let enrollments: any[] = [];
-  try {
-    const trainSheet = await getSheet(SHEETS.TRAINING);
-    const rows = await trainSheet.getRows();
-    enrollments = rows
-      .filter((r) => {
-        const rCustId = String(r.get("Customer_ID") || "").trim();
-        const rEmail = String(r.get("Email") || "").trim().toLowerCase();
-        const rPhone = normalizePhone(r.get("Phone"));
-        return (
-          (custId && rCustId && rCustId === custId) ||
-          (emailLower && rEmail && rEmail === emailLower) ||
-          (phoneClean && rPhone && rPhone === phoneClean)
+  useEffect(() => {
+    loadDashboard();
+  }, []);
+
+  async function handleApplyInstructor(e: React.FormEvent) {
+    e.preventDefault();
+    setApplying(true);
+    setBannerMsg("");
+    try {
+      const res = await fetch("/api/courses/instructor-portal", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "apply",
+          ...applyForm,
+        }),
+      });
+      const data = await res.json();
+      if (res.ok && data.ok) {
+        setBannerMsg(
+          "✅ የአሰልጣኝነት ማመልከቻዎ ተልኳል! በአድሚን ሲጸድቅ ሙሉ የአሰልጣኝ ክፍል ይከፈትልዎታል።"
         );
-      })
-      .map((r, idx) => ({
-        id: String(r.get("Training_ID") || `TRN-${idx + 1}`).trim(),
-        courseName: String(
-          r.get("Course_Name") || r.get("Course") || ""
-        ).trim(),
-        status: String(r.get("Status") || "Enrolled").trim(),
-        schedule: String(r.get("Schedule") || r.get("Batch") || "").trim(),
-        feePaid: Number(
-          r.get("Fee_Paid") ||
-            r.get("Paid_Amount") ||
-            r.get("Amount_Paid") ||
-            r.get("Amount") ||
-            0
-        ),
-        paymentStatus: String(r.get("Payment_Status") || "Pending").trim(),
-        date: String(r.get("Date") || r.get("Created_At") || "").trim(),
-        notes: String(r.get("Notes") || "").trim(),
-      }))
-      .reverse();
-  } catch {
-    enrollments = [];
+        await loadDashboard();
+      } else {
+        setBannerMsg(`❌ ${data.error || "ማመልከት አልተሳካም"}`);
+      }
+    } finally {
+      setApplying(false);
+    }
   }
+
+  if (loading) {
+    return (
+      <div className="max-w-6xl mx-auto p-6 text-sm text-slate-500">
+        ዳሽቦርድ በመጫን ላይ...
+      </div>
+    );
+  }
+
+  if (!client) {
+    return (
+      <div className="max-w-xl mx-auto p-6">
+        <div className="bg-white rounded-2xl border border-slate-200 p-6 text-center space-y-4 shadow-sm">
+          <p className="text-3xl">🔐</p>
+          <h1 className="text-lg font-bold text-slate-900">
+            ወደ ደንበኛ / ሰልጣኝ / አሰልጣኝ ዳሽቦርድ ይግቡ
+          </h1>
+          <p className="text-xs text-slate-600">
+            የስልጠና ሁኔታዎን፣ ውጤትዎን፣ የመማሪያ ክፍልዎን ወይም የአሰልጣኝነት ማመልከቻዎን
+            ለማየት በአካውንትዎ ይግቡ።
+          </p>
+          <div className="flex flex-wrap justify-center gap-3">
+            <Link
+              href="/client/account"
+              className="px-4 py-2.5 rounded-xl bg-slate-900 text-white text-xs font-bold"
+            >
+              👤 ወደ አካውንት መግቢያ
+            </Link>
+            <Link
+              href="/courses"
+              className="px-4 py-2.5 rounded-xl bg-orange-500 text-white text-xs font-bold"
+            >
+              🎓 ኮርሶችን ይመልከቱ & ይመዝገቡ
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const activeEnrollment =
+    enrollments.find((e) => e.enrollmentId === selectedEnrollmentId) ||
+    enrollments[0] ||
+    null;
+
+  const activeCourseObj = activeEnrollment
+    ? courses.find((c) => c.id === activeEnrollment.courseId) || null
+    : null;
+
+  const isApprovedInstructor =
+    instructorProfile &&
+    ["active", "approved"].includes(
+      String(instructorProfile.status || "").toLowerCase()
+    );
+
+  const instructorCourses = instructorProfile
+    ? courses.filter((c) =>
+        (instructorProfile.assignedCourseIds || []).includes(c.id)
+      )
+    : [];
+
+  const availableShare = instructorProfile
+    ? Math.max(
+        0,
+        Number(instructorProfile.balanceEarned || 0) -
+          Number(instructorProfile.balanceWithdrawn || 0)
+      )
+    : 0;
 
   return (
-    <LanguageProvider>
-      <PublicNav />
-      <ClientDashboardClient
-        customer={customerData}
-        orders={orders}
-        courses={courses}
-        enrollments={enrollments}
-      />
-      <PublicFooter />
-    </LanguageProvider>
+    <div className="max-w-7xl mx-auto p-4 sm:p-6 space-y-6">
+      {/* Top Hero Banner */}
+      <div className="rounded-2xl bg-gradient-to-r from-slate-900 via-slate-800 to-orange-950 text-white p-5 sm:p-6 border border-orange-500/30 flex flex-wrap items-center justify-between gap-4 no-print">
+        <div className="flex items-center gap-4">
+          {client.photoUrl ? (
+            <img
+              src={client.photoUrl}
+              alt={client.fullName}
+              className="w-14 h-14 rounded-full object-cover border-2 border-orange-400"
+            />
+          ) : (
+            <div className="w-14 h-14 rounded-full bg-orange-500 text-white font-extrabold text-xl flex items-center justify-center">
+              {(client.fullName || "U")[0]}
+            </div>
+          )}
+          <div>
+            <span className="inline-block px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-400/30">
+              Click Computer · Student & Instructor Hub
+            </span>
+            <h1 className="text-xl sm:text-2xl font-bold mt-1">
+              እንኳን ደህና መጡ — {client.fullName}
+            </h1>
+            <p className="text-xs text-slate-300 mt-0.5">
+              {client.email} · {client.phone || "—"}
+              {isApprovedInstructor ? " · ✅ የጸደቀ አሰልጣኝ" : ""}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap gap-2 text-xs">
+          <Link
+            href="/courses"
+            className="px-4 py-2.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white font-bold shadow-sm"
+          >
+            🎓 ወደ ኮርስ ምዝገባ (/courses)
+          </Link>
+          <button
+            type="button"
+            onClick={() => window.print()}
+            className="px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white font-bold border border-white/15"
+          >
+            🖨️ ዲቴል ፕሪንት
+          </button>
+        </div>
+      </div>
+
+      {bannerMsg && (
+        <div className="p-3.5 rounded-xl bg-slate-900 text-white text-xs font-semibold border border-orange-500/40 no-print">
+          {bannerMsg}
+        </div>
+      )}
+
+      {/* Navigation Tabs */}
+      <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-3 text-xs font-bold no-print">
+        <button
+          type="button"
+          onClick={() => setActiveSection("overview")}
+          className={`px-4 py-2 rounded-xl ${
+            activeSection === "overview"
+              ? "bg-orange-500 text-white"
+              : "bg-white text-slate-700 border border-slate-200"
+          }`}
+        >
+          📊 የስልጠና ዳሽቦርድ ({enrollments.length})
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveSection("classroom")}
+          className={`px-4 py-2 rounded-xl ${
+            activeSection === "classroom"
+              ? "bg-orange-500 text-white"
+              : "bg-white text-slate-700 border border-slate-200"
+          }`}
+        >
+          🏫 የመማሪያ ክፍል & ፈተና
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveSection("instructor")}
+          className={`px-4 py-2 rounded-xl ${
+            activeSection === "instructor"
+              ? "bg-orange-500 text-white"
+              : "bg-white text-slate-700 border border-slate-200"
+          }`}
+        >
+          👨‍🏫{" "}
+          {isApprovedInstructor
+            ? "የአሰልጣኝ ክፍል (Full Access)"
+            : "ለአሰልጣኝነት አመልክት"}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveSection("profile")}
+          className={`px-4 py-2 rounded-xl ${
+            activeSection === "profile"
+              ? "bg-orange-500 text-white"
+              : "bg-white text-slate-700 border border-slate-200"
+          }`}
+        >
+          🪪 ሙሉ ዲቴል መረጃ
+        </button>
+      </div>
+
+      {/* 1. OVERVIEW: ENROLLED COURSES, DATES, PAYMENT & QUICK ENROLL */}
+      {activeSection === "overview" && (
+        <div className="space-y-6">
+          {enrollments.length === 0 ? (
+            <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center space-y-3">
+              <p className="text-3xl">📚</p>
+              <h2 className="font-bold text-slate-900 text-base">
+                ገና በምንም ኮርስ አልተመዘገቡም
+              </h2>
+              <p className="text-xs text-slate-600 max-w-md mx-auto">
+                የሚፈልጉትን የኮምፒውተር ወይም የዲጂታል ስልጠና ኮርስ መርጠው ክፍያ በመላክ
+                መመዝገብ ይችላሉ።
+              </p>
+              <Link
+                href="/courses"
+                className="inline-block px-5 py-2.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold"
+              >
+                🎓 ወደ ኮርስ ምዝገባ ገጽ ይሂዱ
+              </Link>
+            </div>
+          ) : (
+            <div className="grid md:grid-cols-2 gap-4">
+              {enrollments.map((enr) => {
+                const isBlocked = enr.enrollmentStatus === "blocked";
+                const isCompleted =
+                  enr.enrollmentStatus === "completed" ||
+                  enr.certificateStatus === "issued";
+
+                return (
+                  <div
+                    key={enr.enrollmentId}
+                    className="bg-white rounded-2xl border border-slate-200 p-5 space-y-3 shadow-sm"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700">
+                          {enr.enrollmentId}
+                          {enr.batchId ? ` · ${enr.batchId}` : ""}
+                        </span>
+                        <h3 className="font-bold text-slate-900 text-base mt-1.5">
+                          {enr.courseTitle}
+                        </h3>
+                      </div>
+                      <span
+                        className={`px-2.5 py-1 rounded-full text-[11px] font-bold ${
+                          isBlocked
+                            ? "bg-rose-100 text-rose-800"
+                            : isCompleted
+                            ? "bg-emerald-100 text-emerald-800"
+                            : enr.enrollmentStatus === "approved"
+                            ? "bg-emerald-100 text-emerald-800"
+                            : "bg-amber-100 text-amber-800"
+                        }`}
+                      >
+                        {enr.enrollmentStatus || "pending"}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2 text-xs bg-slate-50 p-3 rounded-xl border">
+                      <div>
+                        <span className="text-slate-500 block">
+                          የተመዘገቡበት ቀን
+                        </span>
+                        <strong className="text-slate-900">
+                          {enr.enrolledDate ||
+                            String(enr.enrolledAt || "").slice(0, 10) ||
+                            "—"}
+                        </strong>
+                      </div>
+                      <div>
+                        <span className="text-slate-500 block">
+                          ስልጠና የሚጀምርበት ቀን
+                        </span>
+                        <strong className="text-emerald-700">
+                          {enr.startDate || "በቅርቡ ይገለጻል"}
+                        </strong>
+                      </div>
+                      <div>
+                        <span className="text-slate-500 block">
+                          የተከፈለ / ቀሪ ክፍያ
+                        </span>
+                        <strong className="text-slate-900">
+                          {Number(enr.paidAmount || 0).toLocaleString()} /{" "}
+                          {Number(enr.totalFee || 0).toLocaleString()} ETB
+                        </strong>
+                      </div>
+                      <div>
+                        <span className="text-slate-500 block">ውጤት (/100)</span>
+                        <strong className="text-orange-600">
+                          {enr.score
+                            ? `${enr.score}/100 (${enr.grade || ""})`
+                            : "—"}
+                        </strong>
+                      </div>
+                    </div>
+
+                    {enr.instructorRemark && (
+                      <p className="text-xs bg-orange-50 border border-orange-200 text-orange-950 p-2.5 rounded-xl">
+                        📢 <strong>ማሳሰቢያ / አስተያየት:</strong>{" "}
+                        {enr.instructorRemark}
+                      </p>
+                    )}
+
+                    <div className="flex flex-wrap gap-2 pt-1 text-xs font-bold">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedEnrollmentId(enr.enrollmentId);
+                          setActiveSection("classroom");
+                        }}
+                        className="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white"
+                      >
+                        🏫 የመማሪያ ክፍል ክፈት
+                      </button>
+
+                      {enr.certificateStatus === "issued" && (
+                        <Link
+                          href={`/courses/certificate/${enr.enrollmentId}`}
+                          className="px-3.5 py-2 rounded-xl bg-emerald-600 text-white"
+                        >
+                          🏆 ሰርትፊኬት ይመልከቱ
+                        </Link>
+                      )}
+
+                      {isCompleted && (
+                        <Link
+                          href="/courses"
+                          className="px-3.5 py-2 rounded-xl bg-orange-500 text-white"
+                        >
+                          ➕ ለሌላ ኮርስ ይመዝገቡ
+                        </Link>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* 2. STUDENT CLASSROOM WORKSPACE */}
+      {activeSection === "classroom" && (
+        <div className="space-y-4">
+          {enrollments.length > 1 && (
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span className="font-bold text-slate-700">ኮርስ ይምረጡ:</span>
+              {enrollments.map((enr) => (
+                <button
+                  key={enr.enrollmentId}
+                  type="button"
+                  onClick={() => setSelectedEnrollmentId(enr.enrollmentId)}
+                  className={`px-3 py-1.5 rounded-xl font-bold ${
+                    activeEnrollment?.enrollmentId === enr.enrollmentId
+                      ? "bg-slate-900 text-white"
+                      : "bg-white border text-slate-700"
+                  }`}
+                >
+                  {enr.courseTitle}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {activeEnrollment ? (
+            <StudentClassroomWorkspace
+              enrollment={activeEnrollment}
+              course={activeCourseObj}
+            />
+          ) : (
+            <div className="bg-white rounded-2xl border p-6 text-center space-y-3 text-xs">
+              <p className="font-bold text-slate-800">
+                የመማሪያ ክፍል ለመጠቀም በቅድሚያ በኮርስ ይመዝገቡ።
+              </p>
+              <Link
+                href="/courses"
+                className="inline-block px-4 py-2 rounded-xl bg-orange-500 text-white font-bold"
+              >
+                🎓 ወደ ምዝገባ ገጽ ይሂዱ
+              </Link>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* 3. INSTRUCTOR FULL PORTAL OR APPLICATION FORM */}
+      {activeSection === "instructor" && (
+        <div className="space-y-6">
+          {isApprovedInstructor ? (
+            <>
+              <div className="grid sm:grid-cols-3 gap-4 text-xs">
+                <div className="bg-white rounded-2xl border p-4">
+                  <p className="text-slate-500">የአሰልጣኝ ሁኔታ</p>
+                  <p className="text-base font-extrabold text-emerald-700 mt-1">
+                    ✅ ጸድቋል ({instructorProfile.status})
+                  </p>
+                </div>
+                <div className="bg-white rounded-2xl border p-4">
+                  <p className="text-slate-500">የገቢ ድርሻ ስርዓት</p>
+                  <p className="text-base font-extrabold text-slate-900 mt-1">
+                    {instructorProfile.revenueShareMode === "independent_50_50"
+                      ? "50% የገቢ ድርሻ (50/50)"
+                      : "Internal Staff"}
+                  </p>
+                </div>
+                <div className="bg-white rounded-2xl border p-4">
+                  <p className="text-slate-500">ተገኝቶ ያልወጣ ድርሻ</p>
+                  <p className="text-base font-extrabold text-orange-600 mt-1">
+                    {availableShare.toLocaleString()} ETB
+                  </p>
+                </div>
+              </div>
+
+              <InstructorTeachingWorkspace
+                instructorId={instructorProfile.instructorId}
+                instructorName={instructorProfile.fullName}
+                courses={
+                  instructorCourses.length > 0 ? instructorCourses : courses
+                }
+                students={instructorStudents}
+              />
+            </>
+          ) : (
+            <form
+              onSubmit={handleApplyInstructor}
+              className="bg-white rounded-2xl border border-slate-200 p-6 max-w-2xl space-y-4 text-xs"
+            >
+              <div>
+                <h2 className="font-bold text-slate-900 text-base">
+                  👨‍🏫 ለአሰልጣኝነት ማመልከቻ ቅጽ
+                </h2>
+                <p className="text-slate-500 mt-0.5">
+                  አሰልጣኝ ለመሆን ያመልክቱ፤ በአድሚን ሲጸድቅ የራስዎን ሰልጣኞች ሊስት፣
+                  ትምህርት/ፈተና መለጠፍ እና የ50% የገቢ ድርሻ ሙሉ አክሰስ ያገኛሉ።
+                </p>
+              </div>
+
+              {instructorProfile && (
+                <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-950 font-semibold">
+                  ⏳ የአሁኑ የማመልከቻ ሁኔታ:{" "}
+                  <strong>{instructorProfile.status || "pending_approval"}</strong>
+                </div>
+              )}
+
+              <div className="grid sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="font-semibold block mb-1">ሙሉ ስም *</label>
+                  <input
+                    required
+                    value={applyForm.fullName}
+                    onChange={(e) =>
+                      setApplyForm({ ...applyForm, fullName: e.target.value })
+                    }
+                    className="w-full border rounded-xl px-3 py-2"
+                  />
+                </div>
+                <div>
+                  <label className="font-semibold block mb-1">
+                    ስልክ ቁጥር *
+                  </label>
+                  <input
+                    required
+                    value={applyForm.phone}
+                    onChange={(e) =>
+                      setApplyForm({ ...applyForm, phone: e.target.value })
+                    }
+                    className="w-full border rounded-xl px-3 py-2"
+                  />
+                </div>
+                <div>
+                  <label className="font-semibold block mb-1">
+                    ስፔሻላይዜሽን / ሙያ *
+                  </label>
+                  <input
+                    required
+                    placeholder="ለምሳሌ: Web Dev, Graphic Design, Networking"
+                    value={applyForm.specialization}
+                    onChange={(e) =>
+                      setApplyForm({
+                        ...applyForm,
+                        specialization: e.target.value,
+                      })
+                    }
+                    className="w-full border rounded-xl px-3 py-2"
+                  />
+                </div>
+                <div>
+                  <label className="font-semibold block mb-1">
+                    የገቢ ድርሻ ምርጫ
+                  </label>
+                  <select
+                    value={applyForm.revenueShareMode}
+                    onChange={(e) =>
+                      setApplyForm({
+                        ...applyForm,
+                        revenueShareMode: e.target.value as any,
+                      })
+                    }
+                    className="w-full border rounded-xl px-3 py-2 bg-white"
+                  >
+                    <option value="independent_50_50">
+                      50% የገቢ ድርሻ (Independent 50/50)
+                    </option>
+                    <option value="internal">
+                      የተቋም አሰልጣኝ (Internal)
+                    </option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="font-semibold block mb-1">
+                  ፕሮፋይል ፎቶ URL (አማራጭ)
+                </label>
+                <input
+                  value={applyForm.photoUrl}
+                  onChange={(e) =>
+                    setApplyForm({ ...applyForm, photoUrl: e.target.value })
+                  }
+                  placeholder="https://..."
+                  className="w-full border rounded-xl px-3 py-2"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <p className="font-semibold text-slate-800">
+                  የሚያሰለጥኗቸውን ኮርሶች ይምረጡ፦
+                </p>
+                <div className="grid sm:grid-cols-2 gap-2">
+                  {courses.map((c) => (
+                    <label
+                      key={c.id}
+                      className="flex items-center gap-2 p-2 rounded-lg border bg-slate-50"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={applyForm.assignedCourseIds.includes(c.id)}
+                        onChange={(e) => {
+                          const next = e.target.checked
+                            ? [...applyForm.assignedCourseIds, c.id]
+                            : applyForm.assignedCourseIds.filter(
+                                (id) => id !== c.id
+                              );
+                          setApplyForm({ ...applyForm, assignedCourseIds: next });
+                        }}
+                      />
+                      <span className="truncate">{c.title?.am || c.title?.en}</span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={applying}
+                className="px-6 py-2.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white font-bold"
+              >
+                {applying
+                  ? "በመላክ ላይ..."
+                  : "📨 የአሰልጣኝነት ማመልከቻ አስገባ"}
+              </button>
+            </form>
+          )}
+        </div>
+      )}
+
+      {/* 4. FULL DETAIL PROFILE & PRINTABLE REPORT */}
+      {activeSection === "profile" && (
+        <div className="print-report bg-white rounded-2xl border border-slate-200 p-6 space-y-4 text-xs">
+          <div className="flex items-center justify-between border-b pb-3">
+            <h2 className="font-bold text-slate-900 text-base">
+              🪪 ሙሉ ዲቴል መረጃ — {client.fullName}
+            </h2>
+            <button
+              type="button"
+              onClick={() => window.print()}
+              className="px-3 py-1.5 rounded-lg bg-slate-900 text-white font-bold no-print"
+            >
+              🖨️ Print
+            </button>
+          </div>
+
+          <div className="grid sm:grid-cols-2 gap-3 bg-slate-50 p-4 rounded-xl border">
+            <p>
+              <strong>ሙሉ ስም:</strong> {client.fullName}
+            </p>
+            <p>
+              <strong>ኢሜይል:</strong> {client.email}
+            </p>
+            <p>
+              <strong>ስልክ:</strong> {client.phone || "—"}
+            </p>
+            <p>
+              <strong>አድራሻ / ከተማ:</strong> {client.city || client.address || "—"}
+            </p>
+            <p>
+              <strong>የተመዘገቡት ኮርሶች ብዛት:</strong> {enrollments.length}
+            </p>
+            <p>
+              <strong>የአሰልጣኝ ሁኔታ:</strong>{" "}
+              {instructorProfile ? instructorProfile.status : "አላመለከቱም"}
+            </p>
+          </div>
+        </div>
+      )}
+    </div>
   );
 }
