@@ -273,7 +273,7 @@ export default function ClientDashboardPage() {
   return (
     <LanguageProvider>
       <div className="bg-slate-50 text-slate-900">
-        <PublicNav/>
+        <PublicNav />
 
         <div className="max-w-6xl mx-auto px-4 sm:px-6 py-6 space-y-6">
           {loading ? (
@@ -311,10 +311,16 @@ export default function ClientDashboardPage() {
                 </div>
 
                 <div className="flex flex-wrap gap-2 text-xs">
-                  <Link className="px-4 py-2.5 rounded-xl bg-white text-blue-900 hover:bg-sky-50 font-extrabold shadow-2xs" href="/courses">
+                  <Link
+                    href="/courses"
+                    className="px-4 py-2.5 rounded-xl bg-white text-blue-900 hover:bg-sky-50 font-extrabold shadow-2xs"
+                  >
                     🎓 በኮርስ ይመዝገቡ
                   </Link>
-                  <Link className="px-4 py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-white font-bold" href="/store">
+                  <Link
+                    href="/store"
+                    className="px-4 py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-white font-bold"
+                  >
                     🛍️ ዕቃ ይግዙ
                   </Link>
                   <button
@@ -583,7 +589,10 @@ export default function ClientDashboardPage() {
                     <h2 className="font-bold text-blue-950 text-base">
                       🎓 የስልጠና ክፍያ እና ሰርትፊኬት ፋይሎች
                     </h2>
-                    <Link className="px-3.5 py-2 rounded-xl bg-blue-600 text-white font-bold no-print" href="/courses">
+                    <Link
+                      href="/courses"
+                      className="px-3.5 py-2 rounded-xl bg-blue-600 text-white font-bold no-print"
+                    >
                       ➕ አዲስ ኮርስ ይመዝገቡ
                     </Link>
                   </div>
@@ -633,7 +642,10 @@ export default function ClientDashboardPage() {
                               🏫 የመማሪያ ክፍል
                             </button>
                             {enr.certificateStatus === "issued" && (
-                              <Link className="px-3 py-1.5 rounded-lg bg-sky-700 text-white font-bold" href="{`/courses/certificate/${enr.enrollmentId}`}">
+                              <Link
+                                href={`/courses/certificate/${enr.enrollmentId}`}
+                                className="px-3 py-1.5 rounded-lg bg-sky-700 text-white font-bold"
+                              >
                                 🏆 ሰርትፊኬት ፋይል / ፕሪንት
                               </Link>
                             )}
@@ -648,13 +660,19 @@ export default function ClientDashboardPage() {
               {tab === "classroom" && (
                 <div className="space-y-4">
                   {activeEnrollment ? (
-                    <StudentClassroomWorkspace course="{activeCourse}" enrollment="{activeEnrollment}"/>
+                    <StudentClassroomWorkspace
+                      enrollment={activeEnrollment}
+                      course={activeCourse}
+                    />
                   ) : (
                     <div className="bg-white rounded-2xl border border-sky-100 p-6 text-center space-y-3 text-xs">
                       <p className="font-bold text-slate-800">
                         በመጀመሪያ በስልጠና ኮርስ ይመዝገቡ።
                       </p>
-                      <Link className="inline-block px-4 py-2 rounded-xl bg-blue-600 text-white font-bold" href="/courses">
+                      <Link
+                        href="/courses"
+                        className="inline-block px-4 py-2 rounded-xl bg-blue-600 text-white font-bold"
+                      >
                         🎓 ወደ ኮርስ ምዝገባ ይሂዱ
                       </Link>
                     </div>
@@ -665,7 +683,11 @@ export default function ClientDashboardPage() {
               {tab === "instructor" && (
                 <div className="space-y-6">
                   {isApprovedInstructor ? (
-                    <InstructorTeachingWorkspace courses="{" instructorCourses.length instructorId="{instructorProfile.instructorId}" instructorName="{instructorProfile.fullName}"> 0
+                    <InstructorTeachingWorkspace
+                      instructorId={instructorProfile.instructorId}
+                      instructorName={instructorProfile.fullName}
+                      courses={
+                        instructorCourses.length > 0
                           ? instructorCourses
                           : courses
                       }
@@ -992,7 +1014,7 @@ export default function ClientDashboardPage() {
           )}
         </div>
 
-        <PublicFooter/>
+        <PublicFooter />
       </div>
     </LanguageProvider>
   );
