@@ -1,0 +1,302 @@
+// src/app/api/admin/enrollments/route.ts
+import { NextRequest, NextResponse } from "next/server";
+import { getServerSession } from "next-auth";
+import { authOptions } from "@/lib/auth";
+import { normalizeRole } from "@/lib/roles";
+import {
+  ENROLLMENTS_SHEET,
+  ensureEnrollmentsSheet,
+  ensureInstructorsSheet,
+} from "@/lib/web-courses";
+import { invalidateSheetCache } from "@/lib/google-sheets";
+
+export const dynamic = "force-dynamic";
+
+function computeGrade(score: number): string {
+  if (score >= 90) return "A+";
+  if (score >= 85) return "A";
+  if (score >= 80) return "A-";
+  if (score >= 75) return "B+";
+  if (score >= 70) return "B";
+  if (score >= 60) return "C";
+  if (score >= 50) return "D";
+  return "F";
+}
+
+async function resolveAccess(session: any) {
+  const role = normalizeRole(session?.user?.role);
+  if (role === "owner" || role === "manager") {
+    return { allowed: true, isAdmin: true, instructor: null };
+  }
+  const email = String(session?.user?.email || "").toLowerCase().trim();
+  if (!email) return { allowed: false, isAdmin: false, instructor: null };
+
+  const instSheet = await ensureInstructorsSheet();
+  const rows = await instSheet.getRows();
+  const inst = rows.find(
+    (r) => String(r.get("Email") || "").toLowerCase().trim() === email
+  );
+  if (!inst) return { allowed: false, isAdmin: false, instructor: null };
+
+  const status = String(inst.get("Status") || "active").toLowerCase();
+  if (status !== "active") {
+    return { allowed: false, isAdmin: false, instructor: null };
+  }
+
+  return {
+    allowed: true,
+    isAdmin: false,
+    instructor: {
+      id: String(inst.get("Instructor_ID") || ""),
+      name: String(inst.get("Full_Name") || ""),
+      assignedCourseIds: String(inst.get("Assigned_Course_IDs") || "")
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean),
+      canGrade: String(inst.get("Can_Grade") || "TRUE").toUpperCase() === "TRUE",
+    },
+  };
+}
+
+export async function GET() {
+  const session = await getServerSession(authOptions);
+  if (!session)
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  const access = await resolveAccess(session);
+  if (!access.allowed) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
+
+  try {
+    const sheet = await ensureEnrollmentsSheet();
+    const rows = await sheet.getRows();
+    let enrollments = rows.map((r) => {
+      const o = r.toObject() as any;
+      return {
+        enrollmentId: String(o.Enrollment_ID || ""),
+        customerId: String(o.Customer_ID || ""),
+        studentName: String(o.Student_Name || ""),
+        studentNameAm: String(o.Student_Name_Am || ""),
+        email: String(o.Email || ""),
+        phone: String(o.Phone || ""),
+        gender: String(o.Gender || ""),
+        nationalIdOrCode: String(o.National_ID_Or_Code || ""),
+        photoUrl: String(o.Photo_URL || ""),
+        courseId: String(o.Course_ID || ""),
+        courseTitle: String(o.Course_Title || ""),
+        studyMode: String(o.Study_Mode || ""),
+        totalFee: Number(o.Total_Fee || 0),
+        installment1: Number(o.Installment_1 || 0),
+        installment1Date: String(o.Installment_1_Date || ""),
+        installment2: Number(o.Installment_2 || 0),
+        installment2Date: String(o.Installment_2_Date || ""),
+        paidAmount: Number(o.Paid_Amount || 0),
+        remainingBalance: Number(o.Remaining_Balance || 0),
+        paymentStatus: String(o.Payment_Status || "unpaid"),
+        enrollmentStatus: String(o.Enrollment_Status || "pending"),
+        instructorId: String(o.Instructor_ID || ""),
+        score: String(o.Score || ""),
+        grade: String(o.Grade || ""),
+        instructorRemark: String(o.Instructor_Remark || ""),
+        certificateId: String(o.Certificate_ID || ""),
+        certificateStatus: String(o.Certificate_Status || "pending"),
+        certificateIssuedAt: String(o.Certificate_Issued_At || ""),
+        enrolledAt: String(o.Enrolled_At || ""),
+      };
+    });
+
+    if (!access.isAdmin && access.instructor) {
+      const allowedCourses = new Set(access.instructor.assignedCourseIds);
+      enrollments = enrollments.filter(
+        (e) =>
+          allowedCourses.has(e.courseId) ||
+          e.instructorId === access.instructor?.id
+      );
+    }
+
+    return NextResponse.json({
+      enrollments,
+      access: {
+        isAdmin: access.isAdmin,
+        instructor: access.instructor,
+      },
+    });
+  } catch (e: any) {
+    return NextResponse.json({ error: e.message }, { status: 500 });
+  }
+}
+
+export async function PUT(req: NextRequest) {
+  const session = await getServerSession(authOptions);
+  if (!session)
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  const access = await resolveAccess(session);
+  if (!access.allowed) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
+
+  try {
+    const body = await req.json();
+    const enrollmentId = String(body.enrollmentId || "").trim();
+    if (!enrollmentId) {
+      return NextResponse.json(
+        { error: "Enrollment ID required" },
+        { status: 400 }
+      );
+    }
+
+    const sheet = await ensureEnrollmentsSheet();
+    const rows = await sheet.getRows();
+    const row = rows.find(
+      (r) => String(r.get("Enrollment_ID")) === enrollmentId
+    );
+    if (!row) {
+      return NextResponse.json(
+        { error: "Enrollment not found" },
+        { status: 404 }
+      );
+    }
+
+    // አሰልጣኝ ከሆነ የውጤት ፍቃድ እና የኮርስ ባለቤትነት ይፈተሻል
+    if (!access.isAdmin) {
+      if (!access.instructor?.canGrade) {
+        return NextResponse.json(
+          { error: "Grading permission has been disabled by Admin." },
+          { status: 403 }
+        );
+      }
+      const courseId = String(row.get("Course_ID") || "");
+      if (!access.instructor.assignedCourseIds.includes(courseId)) {
+        return NextResponse.json(
+          { error: "You are not assigned to this course." },
+          { status: 403 }
+        );
+      }
+      if (body.score !== undefined) {
+        const numScore = Number(body.score);
+        row.set("Score", String(body.score));
+        row.set(
+          "Grade",
+          body.grade || (!isNaN(numScore) ? computeGrade(numScore) : "")
+        );
+      }
+      if (body.instructorRemark !== undefined) {
+        row.set("Instructor_Remark", String(body.instructorRemark));
+      }
+      row.set("Instructor_ID", access.instructor.id);
+      row.set("Updated_At", new Date().toISOString());
+      await row.save();
+      invalidateSheetCache(ENROLLMENTS_SHEET);
+      return NextResponse.json({ ok: true });
+    }
+
+    // 👑 አድሚን ሙሉ መብት አለው
+    if (body.studentName !== undefined) row.set("Student_Name", body.studentName);
+    if (body.studentNameAm !== undefined)
+      row.set("Student_Name_Am", body.studentNameAm);
+    if (body.email !== undefined) row.set("Email", body.email);
+    if (body.phone !== undefined) row.set("Phone", body.phone);
+    if (body.gender !== undefined) row.set("Gender", body.gender);
+    if (body.nationalIdOrCode !== undefined)
+      row.set("National_ID_Or_Code", body.nationalIdOrCode);
+    if (body.photoUrl !== undefined) row.set("Photo_URL", body.photoUrl);
+    if (body.studyMode !== undefined) row.set("Study_Mode", body.studyMode);
+    if (body.enrollmentStatus !== undefined)
+      row.set("Enrollment_Status", body.enrollmentStatus);
+    if (body.instructorId !== undefined)
+      row.set("Instructor_ID", body.instructorId);
+
+    // 💳 የክፍያ እና የሁለት ጊዜ ክፍያ (Installments) ስሌት
+    const totalFee =
+      body.totalFee !== undefined
+        ? Number(body.totalFee)
+        : Number(row.get("Total_Fee") || 0);
+    const inst1 =
+      body.installment1 !== undefined
+        ? Number(body.installment1)
+        : Number(row.get("Installment_1") || 0);
+    const inst2 =
+      body.installment2 !== undefined
+        ? Number(body.installment2)
+        : Number(row.get("Installment_2") || 0);
+
+    const paidAmount = inst1 + inst2;
+    const remainingBalance = Math.max(0, totalFee - paidAmount);
+    const paymentStatus =
+      paidAmount <= 0
+        ? "unpaid"
+        : remainingBalance === 0
+        ? "paid"
+        : "partial";
+
+    row.set("Total_Fee", totalFee);
+    row.set("Installment_1", inst1);
+    if (body.installment1Date !== undefined) {
+      row.set("Installment_1_Date", body.installment1Date);
+    } else if (inst1 > 0 && !row.get("Installment_1_Date")) {
+      row.set("Installment_1_Date", new Date().toISOString().slice(0, 10));
+    }
+
+    row.set("Installment_2", inst2);
+    if (body.installment2Date !== undefined) {
+      row.set("Installment_2_Date", body.installment2Date);
+    } else if (inst2 > 0 && !row.get("Installment_2_Date")) {
+      row.set("Installment_2_Date", new Date().toISOString().slice(0, 10));
+    }
+
+    row.set("Paid_Amount", paidAmount);
+    row.set("Remaining_Balance", remainingBalance);
+    row.set("Payment_Status", paymentStatus);
+
+    // ክፍያ ከተጀመረ እና ገና pending ከሆነ በራስ-ሰር approved ያደርገዋል
+    if (
+      paidAmount > 0 &&
+      String(row.get("Enrollment_Status") || "pending") === "pending" &&
+      body.enrollmentStatus === undefined
+    ) {
+      row.set("Enrollment_Status", "approved");
+    }
+
+    // 📝 ውጤት (Score & Grade)
+    if (body.score !== undefined) {
+      const sStr = String(body.score).trim();
+      row.set("Score", sStr);
+      const sNum = Number(sStr);
+      row.set(
+        "Grade",
+        body.grade !== undefined
+          ? body.grade
+          : sStr !== "" && !isNaN(sNum)
+          ? computeGrade(sNum)
+          : ""
+      );
+    }
+    if (body.instructorRemark !== undefined) {
+      row.set("Instructor_Remark", body.instructorRemark);
+    }
+
+    // 🏆 ሰርትፊኬት ማጽደቅና መስጠት
+    if (body.certificateStatus !== undefined) {
+      row.set("Certificate_Status", body.certificateStatus);
+      if (body.certificateStatus === "issued") {
+        const existingCert = String(row.get("Certificate_ID") || "").trim();
+        if (!existingCert) {
+          const year = new Date().getFullYear();
+          const rand = String(Math.floor(1000 + Math.random() * 9000));
+          row.set("Certificate_ID", `CCC-${year}-${rand}`);
+        }
+        row.set("Certificate_Issued_At", new Date().toISOString());
+      }
+    }
+
+    row.set("Updated_At", new Date().toISOString());
+    await row.save();
+    invalidateSheetCache(ENROLLMENTS_SHEET);
+
+    return NextResponse.json({ ok: true });
+  } catch (e: any) {
+    return NextResponse.json({ error: e.message }, { status: 500 });
+  }
+}
