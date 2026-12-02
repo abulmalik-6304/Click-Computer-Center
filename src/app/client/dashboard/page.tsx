@@ -116,7 +116,7 @@ export default function ClientDashboardPage() {
 
   if (loading) {
     return (
-      <div className="max-w-7xl mx-auto p-6 text-sm text-slate-500">
+      <div className="max-w-6xl mx-auto px-4 py-8 text-sm text-slate-500">
         ዳሽቦርድ በመጫን ላይ...
       </div>
     );
@@ -152,32 +152,32 @@ export default function ClientDashboardPage() {
     : 0;
 
   return (
-    <div className="max-w-7xl mx-auto p-4 sm:p-6 space-y-6">
-      {/* Clean Modern Dashboard Header */}
-      <div className="rounded-2xl bg-gradient-to-r from-slate-900 via-slate-800 to-orange-950 text-white p-5 sm:p-6 border border-orange-500/30 flex flex-wrap items-center justify-between gap-4 no-print">
+    <div className="max-w-6xl mx-auto px-4 sm:px-6 py-6 space-y-6">
+      {/* Blue Brand Header Inside Main Website */}
+      <div className="rounded-2xl bg-gradient-to-r from-blue-900 via-blue-800 to-sky-700 text-white p-5 sm:p-6 shadow-sm flex flex-wrap items-center justify-between gap-4 no-print">
         <div className="flex items-center gap-4">
           {client?.photoUrl ? (
             <img
               src={client.photoUrl}
               alt={client.fullName || "User"}
-              className="w-14 h-14 rounded-full object-cover border-2 border-orange-400"
+              className="w-14 h-14 rounded-full object-cover border-2 border-sky-300"
             />
           ) : (
-            <div className="w-14 h-14 rounded-full bg-orange-500 text-white font-extrabold text-xl flex items-center justify-center">
+            <div className="w-14 h-14 rounded-full bg-sky-500 text-white font-extrabold text-xl flex items-center justify-center border-2 border-sky-200">
               {(client?.fullName || "C")[0]}
             </div>
           )}
           <div>
-            <p className="text-[11px] font-bold text-orange-300 uppercase tracking-wide">
-              Click Computer Center · Dashboard
+            <p className="text-[11px] font-bold text-sky-200 uppercase tracking-wider">
+              Click Computer Center · Member Dashboard
             </p>
             <h1 className="text-xl sm:text-2xl font-bold mt-0.5">
               እንኳን ደህና መጡ — {client?.fullName || "ደንበኛ"}
             </h1>
-            <p className="text-xs text-slate-300 mt-0.5">
+            <p className="text-xs text-sky-100 mt-0.5">
               {client?.email || ""}
               {client?.phone ? ` · ${client.phone}` : ""}
-              {isApprovedInstructor ? " · ✅ አሰልጣኝ" : ""}
+              {isApprovedInstructor ? " · ✅ የጸደቀ አሰልጣኝ" : ""}
             </p>
           </div>
         </div>
@@ -185,14 +185,14 @@ export default function ClientDashboardPage() {
         <div className="flex flex-wrap gap-2 text-xs">
           <Link
             href="/courses"
-            className="px-4 py-2.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white font-bold shadow-sm"
+            className="px-4 py-2.5 rounded-xl bg-white text-blue-900 hover:bg-sky-50 font-extrabold shadow-sm"
           >
             🎓 በኮርስ ይመዝገቡ
           </Link>
           <button
             type="button"
             onClick={() => setActiveTab("instructor")}
-            className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold"
+            className="px-4 py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-white font-bold"
           >
             {isApprovedInstructor
               ? "👨‍🏫 የአሰልጣኝ ክፍል"
@@ -201,7 +201,7 @@ export default function ClientDashboardPage() {
           <button
             type="button"
             onClick={() => window.print()}
-            className="px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white font-bold border border-white/15"
+            className="px-4 py-2.5 rounded-xl bg-blue-950/50 hover:bg-blue-950/70 text-white font-bold border border-sky-300/30"
           >
             🖨️ ፕሪንት
           </button>
@@ -209,20 +209,20 @@ export default function ClientDashboardPage() {
       </div>
 
       {notice && (
-        <div className="p-3.5 rounded-xl bg-slate-900 text-white text-xs font-semibold border border-orange-500/40 no-print">
+        <div className="p-3.5 rounded-xl bg-blue-950 text-white text-xs font-semibold border border-sky-400/40 no-print">
           {notice}
         </div>
       )}
 
-      {/* Dashboard Sections */}
-      <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-3 text-xs font-bold no-print">
+      {/* Dashboard Navigation Tabs */}
+      <div className="flex flex-wrap gap-2 border-b border-sky-100 pb-3 text-xs font-bold no-print">
         <button
           type="button"
           onClick={() => setActiveTab("dashboard")}
-          className={`px-4 py-2 rounded-xl ${
+          className={`px-4 py-2 rounded-xl transition ${
             activeTab === "dashboard"
-              ? "bg-orange-500 text-white"
-              : "bg-white text-slate-700 border border-slate-200"
+              ? "bg-blue-600 text-white shadow-xs"
+              : "bg-white text-slate-700 border border-slate-200 hover:border-sky-300"
           }`}
         >
           📊 የእኔ ስልጠናዎች ({enrollments.length})
@@ -231,10 +231,10 @@ export default function ClientDashboardPage() {
         <button
           type="button"
           onClick={() => setActiveTab("classroom")}
-          className={`px-4 py-2 rounded-xl ${
+          className={`px-4 py-2 rounded-xl transition ${
             activeTab === "classroom"
-              ? "bg-orange-500 text-white"
-              : "bg-white text-slate-700 border border-slate-200"
+              ? "bg-blue-600 text-white shadow-xs"
+              : "bg-white text-slate-700 border border-slate-200 hover:border-sky-300"
           }`}
         >
           🏫 የመማሪያ ክፍል & ፈተና
@@ -243,10 +243,10 @@ export default function ClientDashboardPage() {
         <button
           type="button"
           onClick={() => setActiveTab("instructor")}
-          className={`px-4 py-2 rounded-xl ${
+          className={`px-4 py-2 rounded-xl transition ${
             activeTab === "instructor"
-              ? "bg-orange-500 text-white"
-              : "bg-white text-slate-700 border border-slate-200"
+              ? "bg-blue-600 text-white shadow-xs"
+              : "bg-white text-slate-700 border border-slate-200 hover:border-sky-300"
           }`}
         >
           👨‍🏫{" "}
@@ -258,29 +258,29 @@ export default function ClientDashboardPage() {
         <button
           type="button"
           onClick={() => setActiveTab("details")}
-          className={`px-4 py-2 rounded-xl ${
+          className={`px-4 py-2 rounded-xl transition ${
             activeTab === "details"
-              ? "bg-orange-500 text-white"
-              : "bg-white text-slate-700 border border-slate-200"
+              ? "bg-blue-600 text-white shadow-xs"
+              : "bg-white text-slate-700 border border-slate-200 hover:border-sky-300"
           }`}
         >
           🪪 ሙሉ ዲቴል መረጃ
         </button>
       </div>
 
-      {/* 1. NORMAL CLIENT / STUDENT DASHBOARD */}
+      {/* 1. DASHBOARD OVERVIEW */}
       {activeTab === "dashboard" && (
         <div className="space-y-6">
           <div className="grid sm:grid-cols-3 gap-4 text-xs">
-            <div className="bg-white rounded-2xl border border-slate-200 p-4">
+            <div className="bg-white rounded-2xl border border-sky-100 p-4 shadow-2xs">
               <p className="text-slate-500">የተመዘገቡት ኮርሶች</p>
-              <p className="text-2xl font-extrabold text-slate-900 mt-1">
+              <p className="text-2xl font-extrabold text-blue-900 mt-1">
                 {enrollments.length}
               </p>
             </div>
-            <div className="bg-white rounded-2xl border border-slate-200 p-4">
+            <div className="bg-white rounded-2xl border border-sky-100 p-4 shadow-2xs">
               <p className="text-slate-500">የአሰልጣኝ ሁኔታ</p>
-              <p className="text-sm font-extrabold text-emerald-700 mt-2">
+              <p className="text-sm font-extrabold text-sky-700 mt-2">
                 {isApprovedInstructor
                   ? "✅ የጸደቀ አሰልጣኝ"
                   : instructorProfile
@@ -288,7 +288,7 @@ export default function ClientDashboardPage() {
                   : "አላመለከቱም"}
               </p>
             </div>
-            <div className="bg-white rounded-2xl border border-slate-200 p-4 flex items-center justify-between gap-3">
+            <div className="bg-white rounded-2xl border border-sky-100 p-4 shadow-2xs flex items-center justify-between gap-3">
               <div>
                 <p className="text-slate-500">አዲስ ስልጠና</p>
                 <p className="text-xs font-bold text-slate-900 mt-1">
@@ -297,7 +297,7 @@ export default function ClientDashboardPage() {
               </div>
               <Link
                 href="/courses"
-                className="px-3.5 py-2 rounded-xl bg-orange-500 hover:bg-orange-600 text-white font-bold shrink-0"
+                className="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold shrink-0"
               >
                 🎓 ይመዝገቡ →
               </Link>
@@ -305,27 +305,26 @@ export default function ClientDashboardPage() {
           </div>
 
           {enrollments.length === 0 ? (
-            <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center space-y-3">
+            <div className="bg-white rounded-2xl border border-sky-100 p-8 text-center space-y-3 shadow-2xs">
               <p className="text-3xl">🎓</p>
               <h2 className="font-bold text-slate-900 text-base">
                 ገና በስልጠና ኮርስ አልተመዘገቡም
               </h2>
               <p className="text-xs text-slate-600 max-w-md mx-auto">
-                የሚፈልጉትን ኮርስ በመምረጥ ክፍያ ከፍለው መመዝገብ ወይም ከላይ ባለው
-                &ldquo;ለአሰልጣኝነት ያመልክቱ&rdquo; ቁልፍ አሰልጣኝ ለመሆን ማመልከት
-                ይችላሉ።
+                የሚፈልጉትን ኮርስ በመምረጥ ክፍያ ከፍለው መመዝገብ ወይም በ &ldquo;ለአሰልጣኝነት
+                ያመልክቱ&rdquo; አዝራር አሰልጣኝ ለመሆን ማመልከት ይችላሉ።
               </p>
               <div className="flex flex-wrap justify-center gap-3 pt-1">
                 <Link
                   href="/courses"
-                  className="px-5 py-2.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold"
+                  className="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold"
                 >
                   🎓 ወደ ኮርስ ምዝገባ ይሂዱ
                 </Link>
                 <button
                   type="button"
                   onClick={() => setActiveTab("instructor")}
-                  className="px-5 py-2.5 rounded-xl bg-slate-900 text-white text-xs font-bold"
+                  className="px-5 py-2.5 rounded-xl bg-sky-50 hover:bg-sky-100 text-blue-900 border border-sky-200 text-xs font-bold"
                 >
                   👨‍🏫 ለአሰልጣኝነት ያመልክቱ
                 </button>
@@ -342,11 +341,11 @@ export default function ClientDashboardPage() {
                 return (
                   <div
                     key={enr.enrollmentId}
-                    className="bg-white rounded-2xl border border-slate-200 p-5 space-y-3 shadow-sm"
+                    className="bg-white rounded-2xl border border-sky-100 p-5 space-y-3 shadow-2xs"
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div>
-                        <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700">
+                        <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-sky-50 text-blue-800 border border-sky-200">
                           {enr.enrollmentId}
                           {enr.batchId ? ` · ${enr.batchId}` : ""}
                         </span>
@@ -360,7 +359,7 @@ export default function ClientDashboardPage() {
                             ? "bg-rose-100 text-rose-800"
                             : isCompleted ||
                               enr.enrollmentStatus === "approved"
-                            ? "bg-emerald-100 text-emerald-800"
+                            ? "bg-sky-100 text-blue-900"
                             : "bg-amber-100 text-amber-800"
                         }`}
                       >
@@ -368,7 +367,7 @@ export default function ClientDashboardPage() {
                       </span>
                     </div>
 
-                    <div className="grid grid-cols-2 gap-2 text-xs bg-slate-50 p-3 rounded-xl border">
+                    <div className="grid grid-cols-2 gap-2 text-xs bg-sky-50/50 p-3 rounded-xl border border-sky-100">
                       <div>
                         <span className="text-slate-500 block">
                           የተመዘገቡበት ቀን
@@ -383,7 +382,7 @@ export default function ClientDashboardPage() {
                         <span className="text-slate-500 block">
                           ስልጠና የሚጀምርበት ቀን
                         </span>
-                        <strong className="text-emerald-700">
+                        <strong className="text-blue-700">
                           {enr.startDate || "በቅርቡ ይገለጻል"}
                         </strong>
                       </div>
@@ -398,7 +397,7 @@ export default function ClientDashboardPage() {
                       </div>
                       <div>
                         <span className="text-slate-500 block">ውጤት (/100)</span>
-                        <strong className="text-orange-600">
+                        <strong className="text-blue-700">
                           {enr.score
                             ? `${enr.score}/100 (${enr.grade || ""})`
                             : "—"}
@@ -407,7 +406,7 @@ export default function ClientDashboardPage() {
                     </div>
 
                     {enr.instructorRemark && (
-                      <p className="text-xs bg-orange-50 border border-orange-200 text-orange-950 p-2.5 rounded-xl">
+                      <p className="text-xs bg-sky-50 border border-sky-200 text-blue-950 p-2.5 rounded-xl">
                         📢 <strong>ማሳሰቢያ:</strong> {enr.instructorRemark}
                       </p>
                     )}
@@ -419,7 +418,7 @@ export default function ClientDashboardPage() {
                           setSelectedEnrollmentId(enr.enrollmentId);
                           setActiveTab("classroom");
                         }}
-                        className="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white"
+                        className="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white"
                       >
                         🏫 የመማሪያ ክፍል
                       </button>
@@ -427,7 +426,7 @@ export default function ClientDashboardPage() {
                       {enr.certificateStatus === "issued" && (
                         <Link
                           href={`/courses/certificate/${enr.enrollmentId}`}
-                          className="px-3.5 py-2 rounded-xl bg-emerald-600 text-white"
+                          className="px-3.5 py-2 rounded-xl bg-sky-700 text-white"
                         >
                           🏆 ሰርትፊኬት
                         </Link>
@@ -436,7 +435,7 @@ export default function ClientDashboardPage() {
                       {isCompleted && (
                         <Link
                           href="/courses"
-                          className="px-3.5 py-2 rounded-xl bg-orange-500 text-white"
+                          className="px-3.5 py-2 rounded-xl bg-sky-100 text-blue-900"
                         >
                           ➕ ለሌላ ኮርስ ይመዝገቡ
                         </Link>
@@ -463,7 +462,7 @@ export default function ClientDashboardPage() {
                   onClick={() => setSelectedEnrollmentId(enr.enrollmentId)}
                   className={`px-3 py-1.5 rounded-xl font-bold ${
                     activeEnrollment?.enrollmentId === enr.enrollmentId
-                      ? "bg-slate-900 text-white"
+                      ? "bg-blue-600 text-white"
                       : "bg-white border text-slate-700"
                   }`}
                 >
@@ -479,13 +478,13 @@ export default function ClientDashboardPage() {
               course={activeCourse}
             />
           ) : (
-            <div className="bg-white rounded-2xl border p-6 text-center space-y-3 text-xs">
+            <div className="bg-white rounded-2xl border border-sky-100 p-6 text-center space-y-3 text-xs">
               <p className="font-bold text-slate-800">
                 የመማሪያ ክፍል ለመጠቀም በቅድሚያ በኮርስ ይመዝገቡ።
               </p>
               <Link
                 href="/courses"
-                className="inline-block px-4 py-2 rounded-xl bg-orange-500 text-white font-bold"
+                className="inline-block px-4 py-2 rounded-xl bg-blue-600 text-white font-bold"
               >
                 🎓 ወደ ምዝገባ ገጽ ይሂዱ
               </Link>
@@ -494,19 +493,19 @@ export default function ClientDashboardPage() {
         </div>
       )}
 
-      {/* 3. INSTRUCTOR APPLICATION OR FULL APPROVED INSTRUCTOR WORKSPACE */}
+      {/* 3. INSTRUCTOR APPLICATION OR FULL APPROVED WORKSPACE */}
       {activeTab === "instructor" && (
         <div className="space-y-6">
           {isApprovedInstructor ? (
             <>
               <div className="grid sm:grid-cols-3 gap-4 text-xs">
-                <div className="bg-white rounded-2xl border p-4">
+                <div className="bg-white rounded-2xl border border-sky-100 p-4">
                   <p className="text-slate-500">የአሰልጣኝ ሁኔታ</p>
-                  <p className="text-base font-extrabold text-emerald-700 mt-1">
+                  <p className="text-base font-extrabold text-blue-800 mt-1">
                     ✅ ጸድቋል ({instructorProfile.status})
                   </p>
                 </div>
-                <div className="bg-white rounded-2xl border p-4">
+                <div className="bg-white rounded-2xl border border-sky-100 p-4">
                   <p className="text-slate-500">የገቢ ድርሻ</p>
                   <p className="text-base font-extrabold text-slate-900 mt-1">
                     {instructorProfile.revenueShareMode === "independent_50_50"
@@ -514,9 +513,9 @@ export default function ClientDashboardPage() {
                       : "Internal Staff"}
                   </p>
                 </div>
-                <div className="bg-white rounded-2xl border p-4">
+                <div className="bg-white rounded-2xl border border-sky-100 p-4">
                   <p className="text-slate-500">ተገኝቶ ያልወጣ ድርሻ</p>
-                  <p className="text-base font-extrabold text-orange-600 mt-1">
+                  <p className="text-base font-extrabold text-blue-700 mt-1">
                     {availableShare.toLocaleString()} ETB
                   </p>
                 </div>
@@ -534,20 +533,20 @@ export default function ClientDashboardPage() {
           ) : (
             <form
               onSubmit={handleInstructorApply}
-              className="bg-white rounded-2xl border border-slate-200 p-6 max-w-2xl space-y-4 text-xs"
+              className="bg-white rounded-2xl border border-sky-100 p-6 max-w-2xl space-y-4 text-xs shadow-2xs"
             >
               <div>
-                <h2 className="font-bold text-slate-900 text-base">
+                <h2 className="font-bold text-blue-950 text-base">
                   👨‍🏫 ለአሰልጣኝነት ማመልከቻ ቅጽ
                 </h2>
                 <p className="text-slate-500 mt-0.5">
-                  አሰልጣኝ ለመሆን ያመልክቱ፤ በአድሚን ሲጸድቅ ሙሉ የአሰልጣኝ ዳሽቦርድ፣
+                  አሰልጣኝ ለመሆን ያመልክቱ፤ በአድሚን ሲጸድቅ ሙሉ የአሰልጣኝ ክፍል፣
                   የሰልጣኞች ሊስት፣ ትምህርት/ፈተና መለጠፍ እና 50% የገቢ ድርሻ ያገኛሉ።
                 </p>
               </div>
 
               {instructorProfile && (
-                <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-950 font-semibold">
+                <div className="p-3 rounded-xl bg-sky-50 border border-sky-200 text-blue-950 font-semibold">
                   ⏳ የአሁኑ የማመልከቻ ሁኔታ:{" "}
                   <strong>{instructorProfile.status || "pending_approval"}</strong>
                 </div>
@@ -562,7 +561,7 @@ export default function ClientDashboardPage() {
                     onChange={(e) =>
                       setApplyForm({ ...applyForm, fullName: e.target.value })
                     }
-                    className="w-full border rounded-xl px-3 py-2"
+                    className="w-full border border-slate-300 rounded-xl px-3 py-2"
                   />
                 </div>
                 <div>
@@ -575,7 +574,7 @@ export default function ClientDashboardPage() {
                     onChange={(e) =>
                       setApplyForm({ ...applyForm, phone: e.target.value })
                     }
-                    className="w-full border rounded-xl px-3 py-2"
+                    className="w-full border border-slate-300 rounded-xl px-3 py-2"
                   />
                 </div>
                 <div>
@@ -592,7 +591,7 @@ export default function ClientDashboardPage() {
                         specialization: e.target.value,
                       })
                     }
-                    className="w-full border rounded-xl px-3 py-2"
+                    className="w-full border border-slate-300 rounded-xl px-3 py-2"
                   />
                 </div>
                 <div>
@@ -607,7 +606,7 @@ export default function ClientDashboardPage() {
                         revenueShareMode: e.target.value as any,
                       })
                     }
-                    className="w-full border rounded-xl px-3 py-2 bg-white"
+                    className="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white"
                   >
                     <option value="independent_50_50">
                       50% የገቢ ድርሻ (Independent 50/50)
@@ -629,7 +628,7 @@ export default function ClientDashboardPage() {
                     setApplyForm({ ...applyForm, photoUrl: e.target.value })
                   }
                   placeholder="https://..."
-                  className="w-full border rounded-xl px-3 py-2"
+                  className="w-full border border-slate-300 rounded-xl px-3 py-2"
                 />
               </div>
 
@@ -641,7 +640,7 @@ export default function ClientDashboardPage() {
                   {courses.map((c) => (
                     <label
                       key={c.id}
-                      className="flex items-center gap-2 p-2 rounded-lg border bg-slate-50"
+                      className="flex items-center gap-2 p-2 rounded-lg border border-sky-100 bg-sky-50/40"
                     >
                       <input
                         type="checkbox"
@@ -666,7 +665,7 @@ export default function ClientDashboardPage() {
               <button
                 type="submit"
                 disabled={submittingApp}
-                className="px-6 py-2.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white font-bold"
+                className="px-6 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold"
               >
                 {submittingApp
                   ? "በመላክ ላይ..."
@@ -679,21 +678,21 @@ export default function ClientDashboardPage() {
 
       {/* 4. FULL DETAIL & PRINTABLE VIEW */}
       {activeTab === "details" && (
-        <div className="print-report bg-white rounded-2xl border border-slate-200 p-6 space-y-4 text-xs">
+        <div className="print-report bg-white rounded-2xl border border-sky-100 p-6 space-y-4 text-xs shadow-2xs">
           <div className="flex items-center justify-between border-b pb-3">
-            <h2 className="font-bold text-slate-900 text-base">
+            <h2 className="font-bold text-blue-950 text-base">
               🪪 ሙሉ ዲቴል መረጃ — {client?.fullName || "ደንበኛ"}
             </h2>
             <button
               type="button"
               onClick={() => window.print()}
-              className="px-3 py-1.5 rounded-lg bg-slate-900 text-white font-bold no-print"
+              className="px-3 py-1.5 rounded-lg bg-blue-600 text-white font-bold no-print"
             >
               🖨️ Print
             </button>
           </div>
 
-          <div className="grid sm:grid-cols-2 gap-3 bg-slate-50 p-4 rounded-xl border">
+          <div className="grid sm:grid-cols-2 gap-3 bg-sky-50/50 p-4 rounded-xl border border-sky-100">
             <p>
               <strong>ሙሉ ስም:</strong> {client?.fullName || "—"}
             </p>
