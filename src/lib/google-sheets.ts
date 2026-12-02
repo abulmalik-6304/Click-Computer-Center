@@ -140,6 +140,8 @@ export const SHEETS = {
   WEB_CUSTOMERS: "Web_Customers_TBL",
   WEB_COURSES: "Web_Courses_TBL",
   WEB_PRODUCTS: "Web_Products_TBL",
+  COURSE_ENROLLMENTS: "Course_Enrollments_TBL",
+  COURSE_INSTRUCTORS: "Course_Instructors_TBL",
 } as const;
 
 // ─── አጋዥ ፋንክሽኖች ───
