@@ -12,6 +12,7 @@ interface NavBadges {
   digitalOrders: number;
   announcements: number;
   clients: number;
+  courseEnrollments: number;
 }
 
 const NAV = [
@@ -54,6 +55,7 @@ export default function AdminShell({
     digitalOrders: 0,
     announcements: 0,
     clients: 0,
+    courseEnrollments: 0,
   });
 
   useEffect(() => {
@@ -69,6 +71,7 @@ export default function AdminShell({
             digitalOrders: Number(data.digitalOrders || 0),
             announcements: Number(data.announcements || 0),
             clients: Number(data.clients || 0),
+            courseEnrollments: Number(data.courseEnrollments || 0),
           });
         }
       } catch {
@@ -93,7 +96,6 @@ export default function AdminShell({
 
   return (
     <div className="min-h-screen bg-slate-100 flex">
-      {/* Mobile Overlay */}
       {open && (
         <div
           className="fixed inset-0 bg-black/50 z-30 lg:hidden"
@@ -101,7 +103,6 @@ export default function AdminShell({
         />
       )}
 
-      {/* Sidebar */}
       <aside
         className={`fixed inset-y-0 left-0 z-40 w-64 bg-slate-900 text-slate-200 flex flex-col transform transition-transform lg:translate-x-0 lg:static lg:z-auto ${
           open ? "translate-x-0" : "-translate-x-full"
@@ -157,7 +158,6 @@ export default function AdminShell({
           })}
         </nav>
 
-        {/* Bottom Section with Settings and User Profile */}
         <div className="px-3 py-4 border-t border-white/10 space-y-1">
           <Link
             href="/admin/settings"
@@ -206,9 +206,7 @@ export default function AdminShell({
         </div>
       </aside>
 
-      {/* Main */}
       <div className="flex-1 flex flex-col min-w-0">
-        {/* Mobile Top Bar */}
         <header className="lg:hidden bg-white border-b border-slate-200 px-4 py-3 flex items-center justify-between sticky top-0 z-25">
           <button
             onClick={() => setOpen(true)}
@@ -239,7 +237,6 @@ export default function AdminShell({
 
         <main className="flex-1 min-w-0">{children}</main>
 
-        {/* Profile Modal */}
         {showProfileModal && (
           <ProfilePhotoModal
             currentName={user.name || ""}
