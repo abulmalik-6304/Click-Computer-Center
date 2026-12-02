@@ -2,9 +2,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getServerClientSession } from "@/lib/client-auth";
 import {
+  ENROLLMENTS_SHEET,
   ensureEnrollmentsSheet,
   getWebCourseById,
 } from "@/lib/web-courses";
+import { computeEndDateFromDuration } from "@/lib/training-engine";
 import { invalidateSheetCache } from "@/lib/google-sheets";
 
 export const dynamic = "force-dynamic";
@@ -23,6 +25,12 @@ function mapEnrollment(o: any) {
     courseId: String(o.Course_ID || ""),
     courseTitle: String(o.Course_Title || ""),
     studyMode: String(o.Study_Mode || ""),
+    startDate: String(o.Start_Date || ""),
+    endDate: String(o.End_Date || ""),
+    selectedInstructorId: String(o.Selected_Instructor_ID || ""),
+    instructorShareEarned: Number(o.Instructor_Share_Earned || 0),
+    assessmentsJson: String(o.Assessments_JSON || "[]"),
+    isExpired: String(o.Is_Expired || "FALSE").toUpperCase() === "TRUE",
     totalFee: Number(o.Total_Fee || 0),
     installment1: Number(o.Installment_1 || 0),
     installment1Date: String(o.Installment_1_Date || ""),
@@ -30,7 +38,10 @@ function mapEnrollment(o: any) {
     installment2Date: String(o.Installment_2_Date || ""),
     paidAmount: Number(o.Paid_Amount || 0),
     remainingBalance: Number(o.Remaining_Balance || 0),
-    paymentStatus: String(o.Payment_Status || "unpaid"),
+    paymentStatus: String(o.Payment_Status || "pending_verification"),
+    paymentMethod: String(o.Payment_Method || ""),
+    transactionRef: String(o.Transaction_Ref || ""),
+    receiptUrl: String(o.Receipt_URL || ""),
     enrollmentStatus: String(o.Enrollment_Status || "pending"),
     instructorId: String(o.Instructor_ID || ""),
     score: String(o.Score || ""),
@@ -80,10 +91,25 @@ export async function POST(req: NextRequest) {
     const fullName = String(body.fullName || "").trim();
     const email = String(body.email || "").trim().toLowerCase();
     const phone = String(body.phone || "").trim();
+    const paymentMethod = String(body.paymentMethod || "").trim();
+    const transactionRef = String(body.transactionRef || "").trim();
+    const receiptUrl = String(body.receiptUrl || "").trim();
+    const paidSubmitted = Number(body.paidSubmitted || 0);
 
     if (!courseId || !fullName || !email || !phone) {
       return NextResponse.json(
-        { ok: false, error: "Course, full name, email and phone are required" },
+        { ok: false, error: "ኮርስ፣ ሙሉ ስም፣ ኢሜይል እና ስልክ ቁጥር ያስፈልጋሉ።" },
+        { status: 400 }
+      );
+    }
+
+    if (!paymentMethod || (!receiptUrl && !transactionRef)) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error:
+            "የክፍያ ዘዴ (Telebirr / CBE / Dashen Bank) እና የደረሰኝ ፎቶ ወይም የግብይት መለያ ቁጥር ያስገቡ።",
+        },
         { status: 400 }
       );
     }
@@ -91,7 +117,7 @@ export async function POST(req: NextRequest) {
     const course = await getWebCourseById(courseId);
     if (!course) {
       return NextResponse.json(
-        { ok: false, error: "Course not found" },
+        { ok: false, error: "ኮርሱ አልተገኘም።" },
         { status: 404 }
       );
     }
@@ -100,13 +126,27 @@ export async function POST(req: NextRequest) {
     const sheet = await ensureEnrollmentsSheet();
     const rows = await sheet.getRows();
 
-    // ተመሳሳይ ተማሪ በተመሳሳይ ኮርስ አስቀድሞ ከተመዘገበ መልስ ይሰጣል
     const existing = rows.find(
       (r) =>
         String(r.get("Course_ID")) === courseId &&
         String(r.get("Email") || "").toLowerCase().trim() === email
     );
+
     if (existing) {
+      if (receiptUrl) existing.set("Receipt_URL", receiptUrl);
+      if (transactionRef) existing.set("Transaction_Ref", transactionRef);
+      if (paymentMethod) existing.set("Payment_Method", paymentMethod);
+      if (body.photoUrl) existing.set("Photo_URL", String(body.photoUrl).trim());
+      if (body.selectedInstructorId) {
+        existing.set(
+          "Selected_Instructor_ID",
+          String(body.selectedInstructorId).trim()
+        );
+      }
+      existing.set("Payment_Status", "pending_verification");
+      existing.set("Updated_At", new Date().toISOString());
+      await existing.save();
+      invalidateSheetCache(ENROLLMENTS_SHEET);
       return NextResponse.json({
         ok: true,
         alreadyEnrolled: true,
@@ -122,6 +162,16 @@ export async function POST(req: NextRequest) {
     const enrollmentId = `ENR-${String(maxNum + 1).padStart(4, "0")}`;
     const now = new Date().toISOString();
     const totalFee = Number(course.fee || 0);
+    const startDate = String(body.startDate || now.slice(0, 10));
+    const endDate =
+      String(body.endDate || "") ||
+      computeEndDateFromDuration(
+        startDate,
+        `${course.duration.en} ${course.duration.am}`
+      );
+    const selectedInstructorId = String(
+      body.selectedInstructorId || ""
+    ).trim();
 
     const record = {
       Enrollment_ID: enrollmentId,
@@ -132,20 +182,29 @@ export async function POST(req: NextRequest) {
       Phone: phone,
       Gender: String(body.gender || "").trim(),
       National_ID_Or_Code: String(body.nationalIdOrCode || "").trim(),
-      Photo_URL: "",
+      Photo_URL: String(body.photoUrl || "").trim(),
       Course_ID: course.id,
       Course_Title: course.title.en || course.title.am,
       Study_Mode: String(body.studyMode || "Online (YouTube)"),
+      Start_Date: startDate,
+      End_Date: endDate,
+      Selected_Instructor_ID: selectedInstructorId,
+      Instructor_Share_Earned: 0,
+      Assessments_JSON: "[]",
+      Is_Expired: "FALSE",
       Total_Fee: totalFee,
-      Installment_1: 0,
-      Installment_1_Date: "",
+      Installment_1: paidSubmitted > 0 ? paidSubmitted : 0,
+      Installment_1_Date: now.slice(0, 10),
       Installment_2: 0,
       Installment_2_Date: "",
       Paid_Amount: 0,
       Remaining_Balance: totalFee,
-      Payment_Status: "unpaid",
+      Payment_Status: "pending_verification",
+      Payment_Method: paymentMethod,
+      Transaction_Ref: transactionRef,
+      Receipt_URL: receiptUrl,
       Enrollment_Status: "pending",
-      Instructor_ID: "",
+      Instructor_ID: selectedInstructorId,
       Score: "",
       Grade: "",
       Instructor_Remark: "",
@@ -157,7 +216,7 @@ export async function POST(req: NextRequest) {
     };
 
     await sheet.addRow(record);
-    invalidateSheetCache("Course_Enrollments_TBL");
+    invalidateSheetCache(ENROLLMENTS_SHEET);
 
     return NextResponse.json({
       ok: true,
