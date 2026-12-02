@@ -6,10 +6,11 @@ import {
   calculateScoreOutOf100,
   type AssessmentItem,
 } from "@/lib/training-engine";
+import InstructorTeachingWorkspace from "@/components/courses/InstructorTeachingWorkspace";
 
 export default function AdminCoursesPage() {
   const [tab, setTab] = useState<
-    "courses" | "students" | "instructors" | "revenue" | "certificates"
+    "students" | "instructors" | "courses" | "revenue" | "certificates"
   >("students");
 
   const [courses, setCourses] = useState<any[]>([]);
@@ -27,14 +28,20 @@ export default function AdminCoursesPage() {
     "all" | "pending" | "approved" | "blocked" | "completed"
   >("all");
 
-  // Batch Class Start Date & SMS Notification for a Course
+  // Batch Cohort Start Date + Enrolled Date Range + Multiple Batches + SMS
   const [batchCourseId, setBatchCourseId] = useState("");
   const [batchStartDate, setBatchStartDate] = useState(
     new Date().toISOString().slice(0, 10)
   );
   const [batchEndDate, setBatchEndDate] = useState("");
+  const [enrolledFromDate, setEnrolledFromDate] = useState("");
+  const [enrolledToDate, setEnrolledToDate] = useState("");
+  const [batchInstructorId, setBatchInstructorId] = useState("");
   const [batchSmsNote, setBatchSmsNote] = useState("");
   const [sendingBatch, setSendingBatch] = useState(false);
+
+  // Batch Block/Unblock Selector
+  const [targetBatchToToggle, setTargetBatchToToggle] = useState("");
 
   // Course Editor
   const [editingCourse, setEditingCourse] = useState<any>(null);
@@ -50,6 +57,7 @@ export default function AdminCoursesPage() {
     levelAm: "መጀመሪያ",
     levelEn: "Beginner",
     fee: 3500,
+    isActive: true,
     youtubePlaylistId: "",
     gradient: "from-slate-900 to-orange-600",
     highlightsAm: "",
@@ -78,8 +86,9 @@ export default function AdminCoursesPage() {
     password: "",
     photoUrl: "",
     specialization: "",
-    revenueShareMode: "internal" as "internal" | "independent_50_50",
+    revenueShareMode: "independent_50_50" as "internal" | "independent_50_50",
     assignedCourseIds: [] as string[],
+    assignedBatchIds: [] as string[],
   });
 
   async function loadAll() {
@@ -114,6 +123,12 @@ export default function AdminCoursesPage() {
         }
         if (Array.isArray(iData.instructors)) {
           setInstructors(iData.instructors);
+          const activeInst = iData.instructors.find(
+            (i: any) => i.status === "active"
+          );
+          if (!batchInstructorId && activeInst?.instructorId) {
+            setBatchInstructorId(activeInst.instructorId);
+          }
         }
       }
     } catch {}
@@ -124,11 +139,25 @@ export default function AdminCoursesPage() {
     loadAll();
   }, []);
 
-  function getCertificateUrl(enrollmentId: string) {
-    if (typeof window === "undefined") {
-      return `/courses/certificate/${enrollmentId}`;
+  const uniqueBatches = useMemo(() => {
+    const set = new Set<string>();
+    for (const e of enrollments) {
+      if (e.batchId) set.add(String(e.batchId).trim());
     }
-    return `${window.location.origin}/courses/certificate/${enrollmentId}`;
+    return Array.from(set);
+  }, [enrollments]);
+
+  async function uploadFile(file: File | undefined, folder: string): Promise<string> {
+    if (!file) return "";
+    const fd = new FormData();
+    fd.append("file", file);
+    fd.append("folder", folder);
+    const res = await fetch("/api/upload", { method: "POST", body: fd });
+    const data = await res.json();
+    if (!res.ok || !(data.url || data.secure_url)) {
+      throw new Error(data.error || "File upload failed");
+    }
+    return data.url || data.secure_url;
   }
 
   function triggerSmsIntent(phone: string, messageText: string) {
@@ -151,58 +180,95 @@ export default function AdminCoursesPage() {
     setSendingBatch(true);
     setMsg("");
 
-    const targetStudents = enrollments.filter(
-      (s) =>
-        s.courseId === batchCourseId &&
-        s.enrollmentStatus !== "blocked" &&
-        s.enrollmentStatus !== "completed"
-    );
-
     const courseObj = courses.find((c) => c.id === batchCourseId);
     const courseLabel =
       courseObj?.titleAm || courseObj?.titleEn || batchCourseId;
 
     try {
-      for (const s of targetStudents) {
-        const noteText =
+      const res = await fetch("/api/admin/enrollments", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "start_batch_cohort",
+          courseId: batchCourseId,
+          startDate: batchStartDate,
+          endDate: batchEndDate || "",
+          enrolledFromDate,
+          enrolledToDate,
+          instructorId: batchInstructorId,
+          smsNote: batchSmsNote.trim(),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        setMsg(`❌ ${data.error || "Batch update failed"}`);
+      } else {
+        const phones = (data.notifiedStudents || [])
+          .map((s: any) => s.phone)
+          .filter(Boolean)
+          .join(",");
+        const smsBody =
           batchSmsNote.trim() ||
-          `ክሊክ ኮምፒውተር ሴንተር: የ "${courseLabel}" ስልጠና የሚጀምርበት ቀን ${batchStartDate} ነው። በዳሽቦርድዎ ላይ ይከታተሉ።`;
+          `ክሊክ ኮምፒውተር ሴንተር: የ "${courseLabel}" ስልጠና የሚጀምርበት ቀን ${batchStartDate} ነው።`;
 
-        await fetch("/api/admin/enrollments", {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            ...s,
-            startDate: batchStartDate,
-            endDate: batchEndDate || s.endDate || "",
-            instructorRemark: noteText,
-          }),
-        });
-      }
+        if (phones && typeof window !== "undefined") {
+          window.open(
+            `sms:${phones}?body=${encodeURIComponent(smsBody)}`,
+            "_blank"
+          );
+        }
 
-      const phones = targetStudents
-        .map((s) => s.phone)
-        .filter(Boolean)
-        .join(",");
-      const smsBody =
-        batchSmsNote.trim() ||
-        `Click Computer Center: "${courseLabel}" training starts on ${batchStartDate}. Please check your student dashboard.`;
-
-      if (phones && typeof window !== "undefined") {
-        window.open(
-          `sms:${phones}?body=${encodeURIComponent(smsBody)}`,
-          "_blank"
+        setMsg(
+          `✅ ባች (${data.batchId}) ተፈጥሯል! ለ ${data.updatedCount} ሰልጣኞች የመጀመሪያ ቀን (${batchStartDate}) ተመዝግቧል።`
         );
+        await loadAll();
       }
-
-      setMsg(
-        `✅ ለ ${targetStudents.length} ሰልጣኞች የስልጠና መጀመሪያ ቀን (${batchStartDate}) በዳሽቦርዳቸው ተመዝግቧል፤ SMS መልዕክትም ተዘጋጅቷል።`
-      );
-      await loadAll();
     } catch (err: any) {
-      setMsg(`❌ ${err.message || "Error updating batch start date"}`);
+      setMsg(`❌ ${err.message || "Error updating batch"}`);
     } finally {
       setSendingBatch(false);
+    }
+  }
+
+  async function toggleBatchBlock(block: boolean) {
+    if (!targetBatchToToggle) return;
+    setMsg("");
+    const res = await fetch("/api/admin/enrollments", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: block ? "block_batch" : "unblock_batch",
+        batchId: targetBatchToToggle,
+      }),
+    });
+    const data = await res.json();
+    if (data.ok) {
+      setMsg(
+        block
+          ? `🚫 ባች (${targetBatchToToggle}) ታግዷል (${data.updatedCount} ተማሪዎች)።`
+          : `✅ ባች (${targetBatchToToggle}) ተከፍቷል (${data.updatedCount} ተማሪዎች)።`
+      );
+      await loadAll();
+    } else {
+      setMsg(`❌ ${data.error || "Batch action failed"}`);
+    }
+  }
+
+  async function toggleCourseActive(course: any) {
+    const nextActive = course.isActive === false ? true : false;
+    const res = await fetch("/api/admin/courses", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...course, isActive: nextActive }),
+    });
+    const data = await res.json();
+    if (data.ok) {
+      setMsg(
+        nextActive
+          ? `✅ ኮርሱ (${course.titleAm || course.titleEn}) ተከፍቷል።`
+          : `🚫 ኮርሱ (${course.titleAm || course.titleEn}) ታግዷል።`
+      );
+      await loadAll();
     }
   }
 
@@ -221,6 +287,7 @@ export default function AdminCoursesPage() {
         levelAm: "መጀመሪያ",
         levelEn: "Beginner",
         fee: 4000,
+        isActive: true,
         youtubePlaylistId: "",
         gradient: "from-slate-900 to-orange-600",
         highlightsAm: "",
@@ -242,6 +309,7 @@ export default function AdminCoursesPage() {
       levelAm: c.levelAm || "",
       levelEn: c.levelEn || "",
       fee: Number(c.fee || 0),
+      isActive: c.isActive !== false,
       youtubePlaylistId: c.youtubePlaylistId || "",
       gradient: c.gradient || "from-slate-900 to-orange-600",
       highlightsAm: (c.highlightsAm || []).join(", "),
@@ -324,6 +392,54 @@ export default function AdminCoursesPage() {
     setNewExam({ title: "", earned: 0, maxScore: 10 });
   }
 
+  async function deleteStudent(s: any) {
+    if (
+      !confirm(
+        `ተማሪውን "${s.studentName}" (${s.enrollmentId}) ከሲስተሙ በቋሚነት መሰረዝ እርግጠኛ ነዎት?`
+      )
+    ) {
+      return;
+    }
+    const res = await fetch(
+      `/api/admin/enrollments?enrollmentId=${encodeURIComponent(
+        s.enrollmentId
+      )}`,
+      { method: "DELETE" }
+    );
+    const data = await res.json();
+    if (data.ok) {
+      setMsg(`🗑️ ተማሪው ${s.studentName} ከሲስተሙ ተሰርዟል።`);
+      setSelectedStudent(null);
+      loadAll();
+    } else {
+      setMsg(`❌ ${data.error || "መሰረዝ አልተሳካም"}`);
+    }
+  }
+
+  async function deleteInstructor(inst: any) {
+    if (
+      !confirm(
+        `አሰልጣኙን "${inst.fullName}" (${inst.instructorId}) ከሲስተሙ በቋሚነት መሰረዝ እርግጠኛ ነዎት?`
+      )
+    ) {
+      return;
+    }
+    const res = await fetch(
+      `/api/admin/instructors?instructorId=${encodeURIComponent(
+        inst.instructorId
+      )}`,
+      { method: "DELETE" }
+    );
+    const data = await res.json();
+    if (data.ok) {
+      setMsg(`🗑️ አሰልጣኙ ${inst.fullName} ከሲስተሙ ተሰርዟል።`);
+      setSelectedInstructor(null);
+      loadAll();
+    } else {
+      setMsg(`❌ ${data.error || "መሰረዝ አልተሳካም"}`);
+    }
+  }
+
   async function quickStudentAction(s: any, nextStatus: "approved" | "blocked") {
     const today = new Date().toISOString().slice(0, 10);
     const totalPaid =
@@ -355,12 +471,10 @@ export default function AdminCoursesPage() {
     if (data.ok) {
       setMsg(
         nextStatus === "approved"
-          ? `✅ ${s.studentName} ክፍያው ተረጋግጦ ጸድቋል፤ የተመዘገበበት ቀን (${today}) ተመዝግቧል።`
-          : `🚫 ${s.studentName} ተታግዷል (መማር/መሰልጠን አይችልም)።`
+          ? `✅ ${s.studentName} ክፍያው ተረጋግጦ ጸድቋል።`
+          : `🚫 ${s.studentName} ተታግዷል።`
       );
       loadAll();
-    } else {
-      setMsg(`❌ ${data.error || "Failed"}`);
     }
   }
 
@@ -392,11 +506,9 @@ export default function AdminCoursesPage() {
     });
     const data = await res.json();
     if (data.ok) {
-      setMsg("✅ የተማሪው ሙሉ መረጃ፣ ክፍያ፣ ውጤት እና ሰርትፊኬት ተቀምጧል!");
+      setMsg("✅ የተማሪው መረጃ፣ ክፍያ፣ ውጤት እና ሰርትፊኬት ተቀምጧል!");
       setSelectedStudent(null);
       loadAll();
-    } else {
-      setMsg(`❌ ${data.error || "Failed"}`);
     }
   }
 
@@ -418,8 +530,9 @@ export default function AdminCoursesPage() {
         password: "",
         photoUrl: "",
         specialization: "",
-        revenueShareMode: "internal",
+        revenueShareMode: "independent_50_50",
         assignedCourseIds: [],
+        assignedBatchIds: [],
       });
       loadAll();
     } else {
@@ -437,8 +550,6 @@ export default function AdminCoursesPage() {
     if (data.ok) {
       setMsg("✅ የአሰልጣኙ ሁኔታ ተዘምኗል!");
       loadAll();
-    } else {
-      setMsg(`❌ ${data.error || "Failed"}`);
     }
   }
 
@@ -496,7 +607,6 @@ export default function AdminCoursesPage() {
       if (!q) return true;
       return (
         String(s.studentName || "").toLowerCase().includes(q) ||
-        String(s.studentNameAm || "").toLowerCase().includes(q) ||
         String(s.phone || "").toLowerCase().includes(q) ||
         String(s.courseTitle || "").toLowerCase().includes(q) ||
         String(s.certificateId || "").toLowerCase().includes(q)
@@ -506,8 +616,8 @@ export default function AdminCoursesPage() {
 
   return (
     <div className="max-w-7xl mx-auto p-4 sm:p-6 space-y-6">
-      {/* Header aligned with Click Computer Brand (Deep Slate + Orange + Emerald) */}
-      <div className="rounded-2xl bg-gradient-to-r from-slate-900 via-slate-800 to-orange-950 text-white p-5 border border-orange-500/30 flex flex-wrap items-center justify-between gap-4">
+      {/* Header */}
+      <div className="rounded-2xl bg-gradient-to-r from-slate-900 via-slate-800 to-orange-950 text-white p-5 border border-orange-500/30 flex flex-wrap items-center justify-between gap-4 no-print">
         <div>
           <span className="inline-block px-3 py-0.5 rounded-full text-[11px] font-bold bg-orange-500 text-white">
             Click Computer · Training & Courses
@@ -519,9 +629,8 @@ export default function AdminCoursesPage() {
               : `የአሰልጣኝ ዳሽቦርድ — ${access.instructor?.name || ""}`}
           </h1>
           <p className="text-xs text-slate-300 mt-1">
-            {access.isAdmin
-              ? "አሰልጣኞችን ማጽደቅ/መከልከል፣ የተማሪዎች ክፍያና ማገድ፣ የስልጠና መጀመሪያ ቀን & SMS፣ ሰርትፊኬት ሊንክ እና ፕሪንት"
-              : "የተመደቡልዎትን ተማሪዎች ውጤት ከ100 ያስሉ"}
+            ባች ማስጀመር & ማገድ፣ ኮርስ ማገድ፣ በርካታ ባቾችን ማሰልጠን፣ ተማሪ/አሰልጣኝ መሰረዝ፣
+            ፋይል Upload እና ፕሪንት
           </p>
         </div>
 
@@ -531,7 +640,7 @@ export default function AdminCoursesPage() {
             onClick={() => window.print()}
             className="px-4 py-2.5 bg-white/10 hover:bg-white/20 text-white text-xs font-bold rounded-xl border border-white/15"
           >
-            🖨️ ገጹን ፕሪንት አድርግ
+            🖨️ ሪፖርት ፕሪንት አድርግ
           </button>
           <button
             type="button"
@@ -547,13 +656,13 @@ export default function AdminCoursesPage() {
       </div>
 
       {msg && (
-        <div className="p-3.5 rounded-xl bg-slate-900 text-white text-xs font-medium border border-orange-500/40">
+        <div className="p-3.5 rounded-xl bg-slate-900 text-white text-xs font-medium border border-orange-500/40 no-print">
           {msg}
         </div>
       )}
 
       {/* Navigation Tabs */}
-      <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-2">
+      <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-2 no-print">
         <button
           type="button"
           onClick={() => setTab("students")}
@@ -563,7 +672,7 @@ export default function AdminCoursesPage() {
               : "bg-white text-slate-700 border border-slate-200"
           }`}
         >
-          👨‍🎓 ተማሪዎች & ክፍያ ({enrollments.length})
+          👨‍🎓 ተማሪዎች & ባች ({enrollments.length})
         </button>
         {access.isAdmin && (
           <>
@@ -576,7 +685,7 @@ export default function AdminCoursesPage() {
                   : "bg-white text-slate-700 border border-slate-200"
               }`}
             >
-              👨‍🏫 አሰልጣኞች & ማጽደቅ ({instructors.length})
+              👨‍🏫 አሰልጣኞች ({instructors.length})
             </button>
             <button
               type="button"
@@ -587,7 +696,7 @@ export default function AdminCoursesPage() {
                   : "bg-white text-slate-700 border border-slate-200"
               }`}
             >
-              📚 ኮርሶች & YouTube ({courses.length})
+              📚 ኮርሶች ({courses.length})
             </button>
             <button
               type="button"
@@ -609,7 +718,7 @@ export default function AdminCoursesPage() {
                   : "bg-white text-slate-700 border border-slate-200"
               }`}
             >
-              🏆 ሰርትፊኬት & መላክ ({certificateStudents.length})
+              🏆 ሰርትፊኬት ({certificateStudents.length})
             </button>
           </>
         )}
@@ -619,74 +728,145 @@ export default function AdminCoursesPage() {
         <p className="text-sm text-slate-500">በመጫን ላይ...</p>
       ) : (
         <>
-          {/* 1. STUDENTS, PAYMENT APPROVAL, BLOCKING, START DATE & SMS */}
           {tab === "students" && (
-            <div className="space-y-4">
+            <div className="space-y-5">
               {access.isAdmin && (
-                <form
-                  onSubmit={applyBatchStartDateAndSms}
-                  className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3"
-                >
-                  <p className="text-xs font-bold text-slate-900">
-                    📅 በቂ ተማሪ ሲመዘገብ የስልጠና መጀመሪያ ቀን አሳውቅ (በዳሽቦርድ እና በSMS)
-                  </p>
-                  <div className="grid sm:grid-cols-4 gap-3 text-xs">
+                <div className="grid lg:grid-cols-3 gap-4 no-print">
+                  <form
+                    onSubmit={applyBatchStartDateAndSms}
+                    className="lg:col-span-2 bg-white rounded-2xl border border-slate-200 p-4 space-y-3"
+                  >
+                    <p className="text-xs font-bold text-slate-900">
+                      📅 በኮርስና በተመዘገቡበት ቀን ክልል (ከ — እስከ) አዲስ ባች አስጀምር & SMS
+                    </p>
+                    <div className="grid sm:grid-cols-3 gap-2.5 text-xs">
+                      <div>
+                        <label className="block text-[11px] text-slate-500 mb-0.5">
+                          ኮርስ *
+                        </label>
+                        <select
+                          value={batchCourseId}
+                          onChange={(e) => setBatchCourseId(e.target.value)}
+                          className="w-full border border-slate-300 rounded-xl px-2.5 py-2 bg-white"
+                        >
+                          {courses.map((c) => (
+                            <option key={c.id} value={c.id}>
+                              {c.titleAm || c.titleEn}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-[11px] text-slate-500 mb-0.5">
+                          የተመዘገቡበት ከ
+                        </label>
+                        <input
+                          type="date"
+                          value={enrolledFromDate}
+                          onChange={(e) => setEnrolledFromDate(e.target.value)}
+                          className="w-full border border-slate-300 rounded-xl px-2.5 py-1.5"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] text-slate-500 mb-0.5">
+                          የተመዘገቡበት እስከ
+                        </label>
+                        <input
+                          type="date"
+                          value={enrolledToDate}
+                          onChange={(e) => setEnrolledToDate(e.target.value)}
+                          className="w-full border border-slate-300 rounded-xl px-2.5 py-1.5"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] text-slate-500 mb-0.5">
+                          የሚጀምርበት ቀን *
+                        </label>
+                        <input
+                          type="date"
+                          required
+                          value={batchStartDate}
+                          onChange={(e) => setBatchStartDate(e.target.value)}
+                          className="w-full border border-slate-300 rounded-xl px-2.5 py-1.5"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] text-slate-500 mb-0.5">
+                          አሰልጣኝ
+                        </label>
+                        <select
+                          value={batchInstructorId}
+                          onChange={(e) => setBatchInstructorId(e.target.value)}
+                          className="w-full border border-slate-300 rounded-xl px-2.5 py-2 bg-white"
+                        >
+                          <option value="">-- አሰልጣኝ ይምረጡ --</option>
+                          {instructors
+                            .filter((i) => i.status === "active")
+                            .map((i) => (
+                              <option key={i.instructorId} value={i.instructorId}>
+                                {i.fullName}
+                              </option>
+                            ))}
+                        </select>
+                      </div>
+                      <div className="flex items-end">
+                        <button
+                          type="submit"
+                          disabled={sendingBatch}
+                          className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl px-3 py-2"
+                        >
+                          {sendingBatch ? "በመላክ ላይ..." : "📢 ቀን አሳውቅ & SMS"}
+                        </button>
+                      </div>
+                    </div>
+                    <input
+                      type="text"
+                      placeholder="የSMS መልዕክት..."
+                      value={batchSmsNote}
+                      onChange={(e) => setBatchSmsNote(e.target.value)}
+                      className="w-full border border-slate-300 rounded-xl px-3 py-2 text-xs"
+                    />
+                  </form>
+
+                  {/* Block / Unblock Batch Card */}
+                  <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3 text-xs">
+                    <p className="font-bold text-slate-900">
+                      🚫 ባች ማገድ ወይም መክፈት (Block / Unblock Batch)
+                    </p>
                     <select
-                      value={batchCourseId}
-                      onChange={(e) => setBatchCourseId(e.target.value)}
-                      className="border border-slate-300 rounded-xl px-3 py-2 bg-white"
+                      value={targetBatchToToggle}
+                      onChange={(e) => setTargetBatchToToggle(e.target.value)}
+                      className="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white"
                     >
-                      {courses.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {c.titleAm || c.titleEn}
+                      <option value="">-- ባች ይምረጡ --</option>
+                      {uniqueBatches.map((b) => (
+                        <option key={b} value={b}>
+                          {b}
                         </option>
                       ))}
                     </select>
-                    <div>
-                      <label className="block text-[11px] text-slate-500 mb-0.5">
-                        የሚጀምርበት ቀን (Start Date)
-                      </label>
-                      <input
-                        type="date"
-                        required
-                        value={batchStartDate}
-                        onChange={(e) => setBatchStartDate(e.target.value)}
-                        className="w-full border border-slate-300 rounded-xl px-3 py-1.5"
-                      />
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        onClick={() => toggleBatchBlock(true)}
+                        className="flex-1 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold"
+                      >
+                        🚫 ባቹን አግድ
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => toggleBatchBlock(false)}
+                        className="flex-1 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold"
+                      >
+                        ✅ ባቹን ክፈት
+                      </button>
                     </div>
-                    <div>
-                      <label className="block text-[11px] text-slate-500 mb-0.5">
-                        የሚጨርስበት ቀን (End Date - Optional)
-                      </label>
-                      <input
-                        type="date"
-                        value={batchEndDate}
-                        onChange={(e) => setBatchEndDate(e.target.value)}
-                        className="w-full border border-slate-300 rounded-xl px-3 py-1.5"
-                      />
-                    </div>
-                    <button
-                      type="submit"
-                      disabled={sendingBatch}
-                      className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl px-4 py-2"
-                    >
-                      {sendingBatch
-                        ? "በማስተላለፍ ላይ..."
-                        : "📢 ቀን አሳውቅ & SMS ላክ"}
-                    </button>
                   </div>
-                  <input
-                    type="text"
-                    placeholder="ተጨማሪ የSMS መልዕክት (ባዶ ከተወ በራሱ የመጀመሪያ ቀን መልዕክት ይልካል)..."
-                    value={batchSmsNote}
-                    onChange={(e) => setBatchSmsNote(e.target.value)}
-                    className="w-full border border-slate-300 rounded-xl px-3 py-2 text-xs"
-                  />
-                </form>
+                </div>
               )}
 
               {/* Filter Pills */}
-              <div className="flex flex-wrap gap-2 text-xs">
+              <div className="flex flex-wrap gap-2 text-xs no-print">
                 {(
                   [
                     ["all", "ሁሉም"],
@@ -711,17 +891,17 @@ export default function AdminCoursesPage() {
                 ))}
               </div>
 
-              {/* Students Table */}
-              <div className="bg-white rounded-2xl border border-slate-200 overflow-x-auto">
+              {/* Clean Printable Student Table */}
+              <div className="print-report bg-white rounded-2xl border border-slate-200 overflow-x-auto">
                 <table className="w-full text-xs text-left">
                   <thead className="bg-slate-50 border-b text-slate-600">
                     <tr>
                       <th className="p-3">ሰልጣኝ</th>
-                      <th className="p-3">ኮርስ & ቀናት</th>
+                      <th className="p-3">ኮርስ & ባች</th>
                       <th className="p-3">ክፍያ & ቀሪ</th>
                       <th className="p-3">ሁኔታ</th>
                       <th className="p-3">ውጤት (/100)</th>
-                      <th className="p-3">እርምጃ</th>
+                      <th className="p-3 no-print">ኦፕሽን / እርምጃ</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y">
@@ -736,15 +916,12 @@ export default function AdminCoursesPage() {
                         "—";
 
                       return (
-                        <tr
-                          key={s.enrollmentId}
-                          className="hover:bg-orange-50/40 transition"
-                        >
+                        <tr key={s.enrollmentId} className="hover:bg-orange-50/40">
                           <td className="p-3">
                             <button
                               type="button"
                               onClick={() => openStudentModal(s)}
-                              className="text-left group flex items-center gap-2.5"
+                              className="text-left flex items-center gap-2.5"
                             >
                               {s.photoUrl ? (
                                 <img
@@ -753,12 +930,12 @@ export default function AdminCoursesPage() {
                                   className="w-9 h-9 rounded-full object-cover border"
                                 />
                               ) : (
-                                <div className="w-9 h-9 rounded-full bg-slate-200 flex items-center justify-center font-bold text-slate-700">
+                                <div className="w-9 h-9 rounded-full bg-slate-200 flex items-center justify-center font-bold">
                                   {(s.studentName || "S")[0]}
                                 </div>
                               )}
                               <div>
-                                <p className="font-bold text-slate-900 group-hover:text-orange-600 underline decoration-dotted">
+                                <p className="font-bold text-slate-900 underline decoration-dotted">
                                   {s.studentName}
                                 </p>
                                 <p className="text-slate-500">{s.phone}</p>
@@ -767,7 +944,12 @@ export default function AdminCoursesPage() {
                           </td>
                           <td className="p-3">
                             <p className="font-semibold text-slate-900">
-                              {s.courseTitle}
+                              {s.courseTitle}{" "}
+                              {s.batchId ? (
+                                <span className="ml-1 text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-700">
+                                  {s.batchId}
+                                </span>
+                              ) : null}
                             </p>
                             <p className="text-[11px] text-slate-500">
                               ተመዘገበ: <strong>{enrolledDateDisplay}</strong> ·
@@ -797,23 +979,23 @@ export default function AdminCoursesPage() {
                               }`}
                             >
                               {isBlocked
-                                ? "🚫 የታገደ (መማር አይችልም)"
+                                ? "🚫 የታገደ"
                                 : s.enrollmentStatus || "pending"}
                             </span>
                           </td>
-                          <td className="p-3 font-bold text-slate-900">
+                          <td className="p-3 font-bold">
                             {s.score
                               ? `${s.score}/100 (${s.grade || ""})`
                               : "—"}
                           </td>
-                          <td className="p-3 space-y-1">
+                          <td className="p-3 no-print">
                             <div className="flex flex-wrap gap-1">
                               <button
                                 type="button"
                                 onClick={() => openStudentModal(s)}
                                 className="px-2.5 py-1 bg-slate-900 text-white rounded-lg font-semibold"
                               >
-                                🔍 ዲቴል / አስተካክል
+                                🔍 ዲቴል
                               </button>
                               {access.isAdmin && !isApproved && (
                                 <button
@@ -823,7 +1005,7 @@ export default function AdminCoursesPage() {
                                   }
                                   className="px-2.5 py-1 bg-emerald-600 text-white rounded-lg font-bold"
                                 >
-                                  ✅ ክፍያ አጽድቅ
+                                  ✅ አጽድቅ
                                 </button>
                               )}
                               {access.isAdmin && !isBlocked && (
@@ -837,18 +1019,15 @@ export default function AdminCoursesPage() {
                                   🚫 አግድ
                                 </button>
                               )}
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  triggerSmsIntent(
-                                    s.phone,
-                                    `ክሊክ ኮምፒውተር ሴንተር: ሰላም ${s.studentName}፣ የ "${s.courseTitle}" ስልጠና የሚጀምርበት ቀን ${s.startDate || "በቅርቡ"} ነው።`
-                                  )
-                                }
-                                className="px-2.5 py-1 bg-orange-100 text-orange-800 rounded-lg font-bold"
-                              >
-                                📱 SMS
-                              </button>
+                              {access.isAdmin && (
+                                <button
+                                  type="button"
+                                  onClick={() => deleteStudent(s)}
+                                  className="px-2.5 py-1 bg-rose-600 text-white rounded-lg font-bold"
+                                >
+                                  🗑️ ሰርዝ
+                                </button>
+                              )}
                             </div>
                           </td>
                         </tr>
@@ -857,15 +1036,24 @@ export default function AdminCoursesPage() {
                   </tbody>
                 </table>
               </div>
+
+              {!access.isAdmin && access.instructor && (
+                <InstructorTeachingWorkspace
+                  instructorId={access.instructor.id}
+                  instructorName={access.instructor.name}
+                  courses={courses}
+                  students={enrollments}
+                />
+              )}
             </div>
           )}
 
-          {/* 2. INSTRUCTORS: APPROVE / BLOCK / DETAIL / 50% SHARE */}
+          {/* 2. INSTRUCTORS (MULTI-BATCH + APPROVE/BLOCK + DELETE) */}
           {tab === "instructors" && access.isAdmin && (
             <div className="grid lg:grid-cols-3 gap-6">
               <form
                 onSubmit={createInstructor}
-                className="bg-white rounded-2xl border border-slate-200 p-5 space-y-3 h-fit"
+                className="bg-white rounded-2xl border border-slate-200 p-5 space-y-3 h-fit text-xs"
               >
                 <h3 className="font-bold text-slate-900 text-sm">
                   ➕ አዲስ አሰልጣኝ መመዝገቢያ
@@ -877,7 +1065,7 @@ export default function AdminCoursesPage() {
                   onChange={(e) =>
                     setInstForm({ ...instForm, fullName: e.target.value })
                   }
-                  className="w-full border rounded-lg px-3 py-2 text-xs"
+                  className="w-full border rounded-lg px-3 py-2"
                 />
                 <input
                   required
@@ -887,7 +1075,7 @@ export default function AdminCoursesPage() {
                   onChange={(e) =>
                     setInstForm({ ...instForm, email: e.target.value })
                   }
-                  className="w-full border rounded-lg px-3 py-2 text-xs"
+                  className="w-full border rounded-lg px-3 py-2"
                 />
                 <input
                   placeholder="ስልክ"
@@ -895,7 +1083,7 @@ export default function AdminCoursesPage() {
                   onChange={(e) =>
                     setInstForm({ ...instForm, phone: e.target.value })
                   }
-                  className="w-full border rounded-lg px-3 py-2 text-xs"
+                  className="w-full border rounded-lg px-3 py-2"
                 />
                 <input
                   required
@@ -905,8 +1093,27 @@ export default function AdminCoursesPage() {
                   onChange={(e) =>
                     setInstForm({ ...instForm, password: e.target.value })
                   }
-                  className="w-full border rounded-lg px-3 py-2 text-xs"
+                  className="w-full border rounded-lg px-3 py-2"
                 />
+                <div>
+                  <label className="font-semibold block mb-1">
+                    የአሰልጣኝ ፎቶ Upload
+                  </label>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={async (e) => {
+                      const f = e.target.files?.[0];
+                      if (!f) return;
+                      const url = await uploadFile(
+                        f,
+                        "click-computer/instructors"
+                      );
+                      setInstForm((prev) => ({ ...prev, photoUrl: url }));
+                    }}
+                    className="block w-full text-[11px]"
+                  />
+                </div>
                 <select
                   value={instForm.revenueShareMode}
                   onChange={(e) =>
@@ -915,43 +1122,48 @@ export default function AdminCoursesPage() {
                       revenueShareMode: e.target.value as any,
                     })
                   }
-                  className="w-full border rounded-lg px-3 py-2 text-xs"
+                  className="w-full border rounded-lg px-3 py-2 bg-white"
                 >
-                  <option value="internal">
-                    የተቋም አሰልጣኝ (Internal Staff)
-                  </option>
+                  <option value="internal">የተቋም አሰልጣኝ (Internal)</option>
                   <option value="independent_50_50">
-                    የግል/ውጭ አሰልጣኝ — 50% የገቢ ድርሻ (50/50 Share)
+                    50% የገቢ ድርሻ (Independent 50/50)
                   </option>
                 </select>
-                <div className="space-y-1">
-                  <p className="text-xs font-semibold text-slate-600">
-                    የሚያሰለጥናቸው ኮርሶች፦
-                  </p>
-                  {courses.map((c) => (
-                    <label
-                      key={c.id}
-                      className="flex items-center gap-2 text-xs text-slate-700"
-                    >
-                      <input
-                        type="checkbox"
-                        checked={instForm.assignedCourseIds.includes(c.id)}
-                        onChange={(e) => {
-                          const next = e.target.checked
-                            ? [...instForm.assignedCourseIds, c.id]
-                            : instForm.assignedCourseIds.filter(
-                                (id) => id !== c.id
-                              );
-                          setInstForm({ ...instForm, assignedCourseIds: next });
-                        }}
-                      />
-                      {c.titleAm || c.titleEn}
-                    </label>
-                  ))}
-                </div>
+
+                {/* Assign Multiple Batches */}
+                {uniqueBatches.length > 0 && (
+                  <div className="space-y-1">
+                    <p className="font-semibold text-slate-700">
+                      የሚያሰለጥናቸው ባቾች (በርካታ መምረጥ ይቻላል):
+                    </p>
+                    <div className="max-h-28 overflow-y-auto border rounded-lg p-2 space-y-1 bg-slate-50">
+                      {uniqueBatches.map((b) => (
+                        <label key={b} className="flex items-center gap-2">
+                          <input
+                            type="checkbox"
+                            checked={instForm.assignedBatchIds.includes(b)}
+                            onChange={(e) => {
+                              const next = e.target.checked
+                                ? [...instForm.assignedBatchIds, b]
+                                : instForm.assignedBatchIds.filter(
+                                    (x) => x !== b
+                                  );
+                              setInstForm({
+                                ...instForm,
+                                assignedBatchIds: next,
+                              });
+                            }}
+                          />
+                          <span>{b}</span>
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
                 <button
                   type="submit"
-                  className="w-full py-2.5 bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold rounded-xl"
+                  className="w-full py-2.5 bg-orange-500 hover:bg-orange-600 text-white font-bold rounded-xl"
                 >
                   አሰልጣኝ መዝግብ
                 </button>
@@ -964,20 +1176,13 @@ export default function AdminCoursesPage() {
                     Number(inst.balanceEarned || 0) -
                       Number(inst.balanceWithdrawn || 0)
                   );
-                  const isActive = inst.status === "active";
-                  const isBlocked = inst.status === "blocked";
-
                   return (
                     <div
                       key={inst.instructorId}
-                      className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3"
+                      className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3 text-xs"
                     >
                       <div className="flex flex-wrap items-center justify-between gap-3">
-                        <button
-                          type="button"
-                          onClick={() => setSelectedInstructor(inst)}
-                          className="text-left group flex items-center gap-3"
-                        >
+                        <div className="flex items-center gap-3">
                           {inst.photoUrl ? (
                             <img
                               src={inst.photoUrl}
@@ -990,47 +1195,40 @@ export default function AdminCoursesPage() {
                             </div>
                           )}
                           <div>
-                            <p className="font-bold text-slate-900 text-sm group-hover:text-orange-600 underline decoration-dotted">
+                            <p className="font-bold text-slate-900 text-sm">
                               {inst.fullName}{" "}
                               <span className="ml-1 text-[11px] px-2 py-0.5 rounded-full bg-slate-100 text-slate-700">
                                 {inst.status || "pending_approval"}
                               </span>
                             </p>
-                            <p className="text-xs text-slate-500">
-                              {inst.email} · {inst.phone || "—"} ·{" "}
+                            <p className="text-slate-500">
+                              {inst.email} ·{" "}
                               {inst.revenueShareMode === "independent_50_50"
                                 ? "50% Share"
                                 : "Internal"}
+                              {(inst.assignedBatchIds || []).length > 0
+                                ? ` · ባቾች: ${(inst.assignedBatchIds || []).join(
+                                    ", "
+                                  )}`
+                                : ""}
                             </p>
                           </div>
-                        </button>
-
-                        <div className="text-right text-xs">
-                          <p className="font-bold text-emerald-700">
-                            50% ድርሻ: {availableShare.toLocaleString()} ETB
-                          </p>
-                          {Number(inst.pendingWithdrawalAmount || 0) > 0 && (
-                            <p className="text-amber-700 font-semibold">
-                              ⏳ Withdrawal:{" "}
-                              {Number(
-                                inst.pendingWithdrawalAmount
-                              ).toLocaleString()}{" "}
-                              ETB
-                            </p>
-                          )}
                         </div>
+
+                        <p className="font-bold text-emerald-700">
+                          ድርሻ: {availableShare.toLocaleString()} ETB
+                        </p>
                       </div>
 
-                      <div className="flex flex-wrap gap-2 text-xs pt-2 border-t">
+                      <div className="flex flex-wrap gap-2 pt-2 border-t">
                         <button
                           type="button"
                           onClick={() => setSelectedInstructor(inst)}
                           className="px-3 py-1.5 rounded-lg font-semibold bg-slate-900 text-white"
                         >
-                          🔍 ዲቴል / ፕሪንት
+                          🔍 ዲቴል / ባቾች
                         </button>
-
-                        {!isActive && (
+                        {inst.status !== "active" && (
                           <button
                             type="button"
                             onClick={() =>
@@ -1040,11 +1238,10 @@ export default function AdminCoursesPage() {
                             }
                             className="px-3 py-1.5 rounded-lg font-bold bg-emerald-600 text-white"
                           >
-                            ✅ አጽድቅ (Approve)
+                            ✅ አጽድቅ
                           </button>
                         )}
-
-                        {!isBlocked && (
+                        {inst.status !== "blocked" && (
                           <button
                             type="button"
                             onClick={() =>
@@ -1052,25 +1249,18 @@ export default function AdminCoursesPage() {
                                 status: "blocked",
                               })
                             }
-                            className="px-3 py-1.5 rounded-lg font-bold bg-rose-100 text-rose-700"
+                            className="px-3 py-1.5 rounded-lg font-bold bg-amber-100 text-amber-800"
                           >
-                            🚫 ከልክል (Block)
+                            🚫 ከልክል
                           </button>
                         )}
-
-                        {Number(inst.pendingWithdrawalAmount || 0) > 0 && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              updateInstructor(inst.instructorId, {
-                                action: "approve_withdrawal",
-                              })
-                            }
-                            className="px-3 py-1.5 rounded-lg font-bold bg-orange-500 text-white"
-                          >
-                            💸 Withdrawal አጽድቅ
-                          </button>
-                        )}
+                        <button
+                          type="button"
+                          onClick={() => deleteInstructor(inst)}
+                          className="px-3 py-1.5 rounded-lg font-bold bg-rose-600 text-white"
+                        >
+                          🗑️ ሰርዝ
+                        </button>
                       </div>
                     </div>
                   );
@@ -1079,16 +1269,16 @@ export default function AdminCoursesPage() {
             </div>
           )}
 
-          {/* 3. COURSES & YOUTUBE */}
+          {/* 3. COURSES (WITH BLOCK / UNBLOCK COURSE) */}
           {tab === "courses" && (
             <div className="space-y-6">
               {editingCourse && (
                 <form
                   onSubmit={saveCourse}
-                  className="bg-white rounded-2xl border-2 border-orange-400 p-6 space-y-4 shadow-sm"
+                  className="bg-white rounded-2xl border-2 border-orange-400 p-6 space-y-4 text-xs"
                 >
                   <div className="flex justify-between items-center">
-                    <h2 className="font-bold text-slate-900">
+                    <h2 className="font-bold text-slate-900 text-sm">
                       {editingCourse === "new"
                         ? "➕ አዲስ ኮርስ ጨምር"
                         : `✏️ ኮርስ ማስተካከያ (${courseForm.titleEn})`}
@@ -1096,13 +1286,12 @@ export default function AdminCoursesPage() {
                     <button
                       type="button"
                       onClick={() => setEditingCourse(null)}
-                      className="text-xs px-3 py-1 bg-slate-100 rounded-lg"
+                      className="px-3 py-1 bg-slate-100 rounded-lg"
                     >
                       ዝጋ
                     </button>
                   </div>
-
-                  <div className="grid sm:grid-cols-3 gap-3 text-xs">
+                  <div className="grid sm:grid-cols-3 gap-3">
                     <div>
                       <label className="font-semibold block mb-1">
                         ርዕስ (አማርኛ) *
@@ -1137,7 +1326,7 @@ export default function AdminCoursesPage() {
                     </div>
                     <div>
                       <label className="font-semibold block mb-1">
-                        ዋጋ (Fee in ETB) *
+                        ዋጋ (ETB) *
                       </label>
                       <input
                         type="number"
@@ -1153,10 +1342,9 @@ export default function AdminCoursesPage() {
                       />
                     </div>
                   </div>
-
                   <button
                     type="submit"
-                    className="px-6 py-2.5 bg-orange-500 text-white text-xs font-bold rounded-xl"
+                    className="px-6 py-2.5 bg-orange-500 text-white font-bold rounded-xl"
                   >
                     💾 ኮርሱን አስቀምጥ
                   </button>
@@ -1164,168 +1352,51 @@ export default function AdminCoursesPage() {
               )}
 
               <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                {courses.map((c) => (
-                  <div
-                    key={c.id}
-                    className="bg-white rounded-2xl border border-slate-200 p-4 flex flex-col justify-between space-y-3"
-                  >
-                    <div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-3xl">{c.icon}</span>
-                        <span className="text-xs font-bold text-orange-700 bg-orange-50 px-2.5 py-1 rounded-full">
-                          {Number(c.fee).toLocaleString()} ETB
-                        </span>
-                      </div>
-                      <h3 className="font-bold text-slate-900 mt-2">
-                        {c.titleAm} / {c.titleEn}
-                      </h3>
-                      <p className="text-xs text-slate-500 mt-1">
-                        ⏱ {c.durationAm} · 🎥 {(c.lessons || []).length} ቪዲዮዎች
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => startEditCourse(c)}
-                      className="w-full py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold rounded-xl"
-                    >
-                      ✏️ አስተካክል
-                    </button>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* 4. REVENUE REPORT BY COURSE */}
-          {tab === "revenue" && access.isAdmin && (
-            <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
-              <h2 className="font-bold text-slate-900 text-base">
-                💰 በኮርስ አይነት የተገኘ የስልጠና ገቢ ሪፖርት
-              </h2>
-              <div className="overflow-x-auto">
-                <table className="w-full text-xs text-left">
-                  <thead className="bg-slate-50 border-b text-slate-600">
-                    <tr>
-                      <th className="p-3">የኮርስ አይነት</th>
-                      <th className="p-3">ሰልጣኞች</th>
-                      <th className="p-3">ጠቅላላ ክፍያ</th>
-                      <th className="p-3">የተሰበሰበ ገቢ</th>
-                      <th className="p-3">ቀሪ ክፍያ</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y">
-                    {revenueByCourse.map((r) => (
-                      <tr key={r.courseTitle}>
-                        <td className="p-3 font-bold text-slate-900">
-                          {r.courseTitle}
-                        </td>
-                        <td className="p-3">{r.studentsCount}</td>
-                        <td className="p-3">
-                          {r.totalFee.toLocaleString()} ETB
-                        </td>
-                        <td className="p-3 font-bold text-emerald-700">
-                          {r.paidAmount.toLocaleString()} ETB
-                        </td>
-                        <td className="p-3 font-bold text-rose-600">
-                          {r.remainingBalance.toLocaleString()} ETB
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
-
-          {/* 5. CERTIFICATES: SEARCH, PRINT, COPY & SEND LINK */}
-          {tab === "certificates" && access.isAdmin && (
-            <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <h2 className="font-bold text-slate-900 text-base">
-                  🏆 ሰርትፊኬት ዝግጅት፣ ፕሪንት እና መላኪያ
-                </h2>
-                <input
-                  type="search"
-                  placeholder="🔍 በሰልጣኝ ስም፣ ስልክ ወይም ኮርስ ፈልግ..."
-                  value={certSearch}
-                  onChange={(e) => setCertSearch(e.target.value)}
-                  className="border border-slate-300 rounded-xl px-3.5 py-2 text-xs w-full sm:w-72"
-                />
-              </div>
-
-              <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                {certificateStudents.map((s) => {
-                  const certLink = getCertificateUrl(s.enrollmentId);
+                {courses.map((c) => {
+                  const isBlockedCourse = c.isActive === false;
                   return (
                     <div
-                      key={s.enrollmentId}
-                      className="border border-slate-200 rounded-2xl p-4 space-y-3 bg-slate-50/60"
+                      key={c.id}
+                      className="bg-white rounded-2xl border border-slate-200 p-4 flex flex-col justify-between space-y-3 text-xs"
                     >
-                      <div className="flex items-center gap-3">
-                        {s.photoUrl ? (
-                          <img
-                            src={s.photoUrl}
-                            alt={s.studentName}
-                            className="w-12 h-12 rounded-full object-cover border-2 border-orange-500"
-                          />
-                        ) : (
-                          <div className="w-12 h-12 rounded-full bg-orange-100 text-orange-800 flex items-center justify-center font-bold">
-                            {(s.studentName || "S")[0]}
-                          </div>
-                        )}
-                        <div className="min-w-0">
-                          <p className="font-bold text-slate-900 text-sm truncate">
-                            {s.studentName}
-                          </p>
-                          <p className="text-xs text-slate-600 truncate">
-                            {s.courseTitle}
-                          </p>
-                          <p className="text-[11px] font-semibold text-emerald-700">
-                            ውጤት: {s.score ? `${s.score}/100` : "—"} ·{" "}
-                            {s.certificateStatus === "issued"
-                              ? `✅ ${s.certificateId}`
-                              : "ዝግጁ"}
-                          </p>
+                      <div>
+                        <div className="flex items-center justify-between">
+                          <span className="text-3xl">{c.icon}</span>
+                          <span
+                            className={`font-bold px-2.5 py-1 rounded-full ${
+                              isBlockedCourse
+                                ? "bg-rose-100 text-rose-800"
+                                : "bg-orange-50 text-orange-700"
+                            }`}
+                          >
+                            {isBlockedCourse
+                              ? "🚫 የታገደ ኮርስ"
+                              : `${Number(c.fee).toLocaleString()} ETB`}
+                          </span>
                         </div>
+                        <h3 className="font-bold text-slate-900 text-sm mt-2">
+                          {c.titleAm} / {c.titleEn}
+                        </h3>
                       </div>
 
-                      <div className="flex flex-wrap gap-1.5 text-xs">
+                      <div className="flex gap-2">
                         <button
                           type="button"
-                          onClick={() => openStudentModal(s)}
-                          className="py-1.5 px-2.5 bg-slate-900 text-white rounded-lg font-semibold"
+                          onClick={() => startEditCourse(c)}
+                          className="flex-1 py-2 bg-slate-900 text-white font-semibold rounded-xl"
                         >
-                          ፎቶ & Issue
-                        </button>
-                        <a
-                          href={`/courses/certificate/${s.enrollmentId}`}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="py-1.5 px-2.5 bg-emerald-600 text-white rounded-lg font-semibold"
-                        >
-                          🖨️ Print
-                        </a>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            navigator.clipboard?.writeText(certLink);
-                            setMsg(`📋 ሊንክ ተቀድቷል: ${certLink}`);
-                          }}
-                          className="py-1.5 px-2.5 bg-slate-200 text-slate-800 rounded-lg font-semibold"
-                        >
-                          🔗 Copy Link
+                          ✏️ አስተካክል
                         </button>
                         <button
                           type="button"
-                          onClick={() =>
-                            triggerSmsIntent(
-                              s.phone,
-                              `እንኳን ደስ አለዎት ${s.studentName}! የ "${s.courseTitle}" ሰርትፊኬትዎ ወጥቷል። እዚህ ይመልከቱ: ${certLink}`
-                            )
-                          }
-                          className="py-1.5 px-2.5 bg-orange-500 text-white rounded-lg font-semibold"
+                          onClick={() => toggleCourseActive(c)}
+                          className={`px-3 py-2 font-bold rounded-xl ${
+                            isBlockedCourse
+                              ? "bg-emerald-600 text-white"
+                              : "bg-rose-100 text-rose-700"
+                          }`}
                         >
-                          📤 ላክ (SMS)
+                          {isBlockedCourse ? "✅ ክፈት" : "🚫 አግድ"}
                         </button>
                       </div>
                     </div>
@@ -1334,10 +1405,101 @@ export default function AdminCoursesPage() {
               </div>
             </div>
           )}
+
+          {/* 4. REVENUE REPORT */}
+          {tab === "revenue" && access.isAdmin && (
+            <div className="print-report bg-white rounded-2xl border border-slate-200 p-5 space-y-4 text-xs">
+              <h2 className="font-bold text-slate-900 text-base">
+                💰 በኮርስ አይነት የተገኘ የስልጠና ገቢ ሪፖርት
+              </h2>
+              <table className="w-full text-left">
+                <thead className="bg-slate-50 border-b text-slate-600">
+                  <tr>
+                    <th className="p-3">የኮርስ አይነት</th>
+                    <th className="p-3">ሰልጣኞች</th>
+                    <th className="p-3">ጠቅላላ ክፍያ</th>
+                    <th className="p-3">የተሰበሰበ ገቢ</th>
+                    <th className="p-3">ቀሪ ክፍያ</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y">
+                  {revenueByCourse.map((r) => (
+                    <tr key={r.courseTitle}>
+                      <td className="p-3 font-bold text-slate-900">
+                        {r.courseTitle}
+                      </td>
+                      <td className="p-3">{r.studentsCount}</td>
+                      <td className="p-3">{r.totalFee.toLocaleString()} ETB</td>
+                      <td className="p-3 font-bold text-emerald-700">
+                        {r.paidAmount.toLocaleString()} ETB
+                      </td>
+                      <td className="p-3 font-bold text-rose-600">
+                        {r.remainingBalance.toLocaleString()} ETB
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {/* 5. CERTIFICATES */}
+          {tab === "certificates" && access.isAdmin && (
+            <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <h2 className="font-bold text-slate-900 text-base">
+                  🏆 ሰርትፊኬት ዝግጅት፣ ፕሪንት እና መላኪያ
+                </h2>
+                <input
+                  type="search"
+                  placeholder="🔍 በስም፣ ስልክ ወይም ኮርስ ፈልግ..."
+                  value={certSearch}
+                  onChange={(e) => setCertSearch(e.target.value)}
+                  className="border rounded-xl px-3.5 py-2 w-full sm:w-72"
+                />
+              </div>
+
+              <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                {certificateStudents.map((s) => (
+                  <div
+                    key={s.enrollmentId}
+                    className="border rounded-2xl p-4 space-y-3 bg-slate-50/60"
+                  >
+                    <p className="font-bold text-slate-900 text-sm">
+                      {s.studentName} · {s.courseTitle}
+                    </p>
+                    <p className="text-slate-600">
+                      ውጤት: {s.score ? `${s.score}/100` : "—"} ·{" "}
+                      {s.certificateStatus === "issued"
+                        ? `✅ ${s.certificateId}`
+                        : "ዝግጁ"}
+                    </p>
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        onClick={() => openStudentModal(s)}
+                        className="px-3 py-1.5 bg-slate-900 text-white rounded-lg font-bold"
+                      >
+                        ፎቶ & Issue
+                      </button>
+                      <a
+                        href={`/courses/certificate/${s.enrollmentId}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="px-3 py-1.5 bg-emerald-600 text-white rounded-lg font-bold"
+                      >
+                        🖨️ Print
+                      </a>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </>
       )}
 
-      {/* STUDENT DETAIL & EDIT MODAL */}
+      {/* STUDENT DETAIL MODAL (WITH PHOTO FILE UPLOAD + DELETE) */}
       {selectedStudent && (
         <div
           className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4"
@@ -1346,51 +1508,58 @@ export default function AdminCoursesPage() {
           <form
             onSubmit={saveStudentUpdate}
             onClick={(e) => e.stopPropagation()}
-            className="bg-white rounded-2xl max-w-2xl w-full p-6 space-y-4 max-h-[92vh] overflow-y-auto"
+            className="bg-white rounded-2xl max-w-2xl w-full p-6 space-y-4 max-h-[92vh] overflow-y-auto text-xs"
           >
             <div className="flex justify-between items-center border-b pb-3">
-              <div className="flex items-center gap-3">
-                {studentForm.photoUrl && (
-                  <img
-                    src={studentForm.photoUrl}
-                    alt={studentForm.studentName}
-                    className="w-11 h-11 rounded-full object-cover border"
-                  />
-                )}
-                <div>
-                  <h3 className="font-bold text-slate-900 text-sm">
-                    {studentForm.studentName} ({studentForm.enrollmentId})
-                  </h3>
-                  <p className="text-[11px] text-slate-500">
-                    {studentForm.courseTitle} · {studentForm.phone} ·{" "}
-                    {studentForm.email}
-                  </p>
-                </div>
-              </div>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => window.print()}
-                  className="px-2.5 py-1 bg-slate-100 rounded-lg text-xs font-bold"
-                >
-                  🖨️ Print
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSelectedStudent(null)}
-                  className="text-sm px-2"
-                >
-                  ✕
-                </button>
-              </div>
+              <h3 className="font-bold text-slate-900 text-sm">
+                {studentForm.studentName} ({studentForm.enrollmentId})
+              </h3>
+              <button
+                type="button"
+                onClick={() => setSelectedStudent(null)}
+                className="text-sm px-2"
+              >
+                ✕
+              </button>
             </div>
 
             {access.isAdmin && (
               <>
-                <div className="grid sm:grid-cols-2 gap-3 text-xs">
+                <div className="flex items-center gap-3 p-3 rounded-xl bg-slate-50 border">
+                  {studentForm.photoUrl && (
+                    <img
+                      src={studentForm.photoUrl}
+                      alt={studentForm.studentName}
+                      className="w-12 h-12 rounded-full object-cover border"
+                    />
+                  )}
                   <div>
                     <label className="font-semibold block mb-1">
-                      የተመዘገበበት ቀን (Enrolled Date)
+                      የሰልጣኝ ፎቶ Upload
+                    </label>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={async (e) => {
+                        const f = e.target.files?.[0];
+                        if (!f) return;
+                        const url = await uploadFile(
+                          f,
+                          "click-computer/students"
+                        );
+                        setStudentForm((prev: any) => ({
+                          ...prev,
+                          photoUrl: url,
+                        }));
+                      }}
+                    />
+                  </div>
+                </div>
+
+                <div className="grid sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="font-semibold block mb-1">
+                      የተመዘገበበት ቀን
                     </label>
                     <input
                       type="date"
@@ -1406,7 +1575,7 @@ export default function AdminCoursesPage() {
                   </div>
                   <div>
                     <label className="font-semibold block mb-1">
-                      ስልጠና የሚጀምርበት ቀን (Start Date)
+                      የመጀመሪያ ቀን
                     </label>
                     <input
                       type="date"
@@ -1421,9 +1590,7 @@ export default function AdminCoursesPage() {
                     />
                   </div>
                   <div>
-                    <label className="font-semibold block mb-1">
-                      የምዝገባ ሁኔታ
-                    </label>
+                    <label className="font-semibold block mb-1">ሁኔታ</label>
                     <select
                       value={studentForm.enrollmentStatus || "pending"}
                       onChange={(e) =>
@@ -1435,16 +1602,14 @@ export default function AdminCoursesPage() {
                       className="w-full border rounded-lg px-3 py-2"
                     >
                       <option value="pending">Pending</option>
-                      <option value="approved">Approved (መማር ይችላል)</option>
-                      <option value="blocked">Blocked (የታገደ - መማር አይችልም)</option>
-                      <option value="completed">
-                        Completed (ጨርሷል - ለሰርትፊኬት)
-                      </option>
+                      <option value="approved">Approved</option>
+                      <option value="blocked">Blocked</option>
+                      <option value="completed">Completed</option>
                     </select>
                   </div>
                   <div>
                     <label className="font-semibold block mb-1">
-                      ሰርትፊኬት ሁኔታ
+                      ሰርትፊኬት
                     </label>
                     <select
                       value={studentForm.certificateStatus || "pending"}
@@ -1461,58 +1626,19 @@ export default function AdminCoursesPage() {
                     </select>
                   </div>
                 </div>
-
-                {/* 2 Installments */}
-                <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-3 space-y-2 text-xs">
-                  <p className="font-bold text-emerald-900">
-                    💳 የ2 ጊዜ ክፍያ (ጠቅላላ:{" "}
-                    {Number(studentForm.totalFee || 0).toLocaleString()} ETB)
-                  </p>
-                  <div className="grid grid-cols-2 gap-2">
-                    <div>
-                      <label className="block mb-1">1ኛ ክፍያ (ETB)</label>
-                      <input
-                        type="number"
-                        value={studentForm.installment1 ?? 0}
-                        onChange={(e) =>
-                          setStudentForm({
-                            ...studentForm,
-                            installment1: Number(e.target.value),
-                          })
-                        }
-                        className="w-full border rounded bg-white px-2.5 py-1.5"
-                      />
-                    </div>
-                    <div>
-                      <label className="block mb-1">2ኛ ክፍያ (ETB)</label>
-                      <input
-                        type="number"
-                        value={studentForm.installment2 ?? 0}
-                        onChange={(e) =>
-                          setStudentForm({
-                            ...studentForm,
-                            installment2: Number(e.target.value),
-                          })
-                        }
-                        className="w-full border rounded bg-white px-2.5 py-1.5"
-                      />
-                    </div>
-                  </div>
-                </div>
               </>
             )}
 
-            {/* Dynamic Assessment Items -> Auto Score out of 100 */}
-            <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-3 text-xs">
-              <div className="flex items-center justify-between flex-wrap gap-2">
+            {/* Assessments out of 100 */}
+            <div className="bg-slate-50 border rounded-xl p-4 space-y-3">
+              <div className="flex items-center justify-between">
                 <p className="font-bold text-slate-900">
-                  📝 የፈተና ውጤቶች (በራሱ ከ100 ይሰላል)
+                  📝 የፈተና ውጤት (ከ100)
                 </p>
                 <span className="px-3 py-1 rounded-full bg-orange-500 text-white font-extrabold">
                   Score: {computedScore.score}/100 ({computedScore.grade || "—"})
                 </span>
               </div>
-
               {assessments.map((item, idx) => (
                 <div
                   key={item.id || idx}
@@ -1525,7 +1651,7 @@ export default function AdminCoursesPage() {
                       copy[idx] = { ...item, title: e.target.value };
                       setAssessments(copy);
                     }}
-                    className="col-span-5 border rounded px-2 py-1"
+                    className="col-span-6 border rounded px-2 py-1"
                   />
                   <input
                     type="number"
@@ -1537,7 +1663,6 @@ export default function AdminCoursesPage() {
                     }}
                     className="col-span-3 border rounded px-2 py-1"
                   />
-                  <span className="col-span-1 text-center font-bold">/</span>
                   <input
                     type="number"
                     value={item.maxScore}
@@ -1546,20 +1671,10 @@ export default function AdminCoursesPage() {
                       copy[idx] = { ...item, maxScore: Number(e.target.value) };
                       setAssessments(copy);
                     }}
-                    className="col-span-2 border rounded px-2 py-1"
+                    className="col-span-3 border rounded px-2 py-1"
                   />
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setAssessments(assessments.filter((_, i) => i !== idx))
-                    }
-                    className="col-span-1 text-rose-600 font-bold"
-                  >
-                    ✕
-                  </button>
                 </div>
               ))}
-
               <div className="grid grid-cols-12 gap-2 items-center pt-2 border-t">
                 <input
                   placeholder="የፈተና ስም"
@@ -1597,17 +1712,28 @@ export default function AdminCoursesPage() {
               </div>
             </div>
 
-            <button
-              type="submit"
-              className="w-full py-3 bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold rounded-xl"
-            >
-              💾 አስቀምጥ
-            </button>
+            <div className="flex gap-2">
+              <button
+                type="submit"
+                className="flex-1 py-3 bg-orange-500 hover:bg-orange-600 text-white font-bold rounded-xl"
+              >
+                💾 አስቀምጥ
+              </button>
+              {access.isAdmin && (
+                <button
+                  type="button"
+                  onClick={() => deleteStudent(studentForm)}
+                  className="px-4 py-3 bg-rose-600 hover:bg-rose-700 text-white font-bold rounded-xl"
+                >
+                  🗑️ ሰርዝ
+                </button>
+              )}
+            </div>
           </form>
         </div>
       )}
 
-      {/* INSTRUCTOR DETAIL & PRINT MODAL */}
+      {/* INSTRUCTOR DETAIL & MULTI-BATCH MODAL */}
       {selectedInstructor && (
         <div
           className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4"
@@ -1619,33 +1745,18 @@ export default function AdminCoursesPage() {
           >
             <div className="flex justify-between items-center border-b pb-3">
               <h3 className="font-bold text-slate-900 text-sm">
-                👨‍🏫 የአሰልጣኝ ዲቴል መረጃ — {selectedInstructor.fullName}
+                👨‍🏫 {selectedInstructor.fullName} ({selectedInstructor.instructorId})
               </h3>
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  onClick={() => window.print()}
-                  className="px-2.5 py-1 bg-slate-100 rounded-lg font-bold"
-                >
-                  🖨️ Print
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSelectedInstructor(null)}
-                  className="text-sm px-2"
-                >
-                  ✕
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedInstructor(null)}
+                className="text-sm px-2"
+              >
+                ✕
+              </button>
             </div>
 
-            <div className="space-y-2 bg-slate-50 p-4 rounded-xl border">
-              <p>
-                <strong>ID:</strong> {selectedInstructor.instructorId}
-              </p>
-              <p>
-                <strong>ሙሉ ስም:</strong> {selectedInstructor.fullName}
-              </p>
+            <div className="space-y-1.5 bg-slate-50 p-4 rounded-xl border">
               <p>
                 <strong>ኢሜይል:</strong> {selectedInstructor.email}
               </p>
@@ -1653,29 +1764,13 @@ export default function AdminCoursesPage() {
                 <strong>ስልክ:</strong> {selectedInstructor.phone || "—"}
               </p>
               <p>
-                <strong>ስፔሻላይዜሽን:</strong>{" "}
-                {selectedInstructor.specialization || "—"}
-              </p>
-              <p>
-                <strong>የአሰራር ስምምነት:</strong>{" "}
+                <strong>ስምምነት:</strong>{" "}
                 {selectedInstructor.revenueShareMode === "independent_50_50"
-                  ? "50% የገቢ ድርሻ (Independent 50/50)"
-                  : "የተቋም አሰልጣኝ (Internal)"}
+                  ? "50% የገቢ ድርሻ"
+                  : "Internal"}
               </p>
               <p>
                 <strong>ሁኔታ:</strong> {selectedInstructor.status}
-              </p>
-              <p>
-                <strong>የተገኘ ድርሻ:</strong>{" "}
-                {Number(selectedInstructor.balanceEarned || 0).toLocaleString()}{" "}
-                ETB
-              </p>
-              <p>
-                <strong>የወጣ ክፍያ:</strong>{" "}
-                {Number(
-                  selectedInstructor.balanceWithdrawn || 0
-                ).toLocaleString()}{" "}
-                ETB
               </p>
             </div>
 
@@ -1694,15 +1789,10 @@ export default function AdminCoursesPage() {
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  updateInstructor(selectedInstructor.instructorId, {
-                    status: "blocked",
-                  });
-                  setSelectedInstructor(null);
-                }}
-                className="flex-1 py-2.5 bg-rose-600 text-white font-bold rounded-xl"
+                onClick={() => deleteInstructor(selectedInstructor)}
+                className="px-4 py-2.5 bg-rose-600 text-white font-bold rounded-xl"
               >
-                🚫 ከልክል
+                🗑️ ከሲስተም ሰርዝ
               </button>
             </div>
           </div>
