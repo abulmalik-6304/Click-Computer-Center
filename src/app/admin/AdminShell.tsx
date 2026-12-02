@@ -98,13 +98,13 @@ export default function AdminShell({
     <div className="min-h-screen bg-slate-100 flex">
       {open && (
         <div
-          className="fixed inset-0 bg-black/50 z-30 lg:hidden"
+          className="fixed inset-0 bg-black/50 z-30 lg:hidden no-print"
           onClick={() => setOpen(false)}
         />
       )}
 
       <aside
-        className={`fixed inset-y-0 left-0 z-40 w-64 bg-slate-900 text-slate-200 flex flex-col transform transition-transform lg:translate-x-0 lg:static lg:z-auto ${
+        className={`fixed inset-y-0 left-0 z-40 w-64 bg-slate-900 text-slate-200 flex flex-col transform transition-transform lg:translate-x-0 lg:static lg:z-auto no-print ${
           open ? "translate-x-0" : "-translate-x-full"
         }`}
       >
@@ -207,7 +207,7 @@ export default function AdminShell({
       </aside>
 
       <div className="flex-1 flex flex-col min-w-0">
-        <header className="lg:hidden bg-white border-b border-slate-200 px-4 py-3 flex items-center justify-between sticky top-0 z-25">
+        <header className="lg:hidden bg-white border-b border-slate-200 px-4 py-3 flex items-center justify-between sticky top-0 z-25 no-print">
           <button
             onClick={() => setOpen(true)}
             className="p-2 -ml-2 text-slate-700 hover:bg-slate-100 rounded-lg"
