@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { getSheet, SHEETS } from "@/lib/google-sheets";
+import { ensureEnrollmentsSheet } from "@/lib/web-courses";
 
 export const revalidate = 0;
 export const dynamic = "force-dynamic";
@@ -16,6 +17,7 @@ export async function GET() {
   let digitalOrders = 0;
   let announcements = 0;
   let clients = 0;
+  let courseEnrollments = 0;
 
   // 1. Pending Digital Orders count
   try {
@@ -72,9 +74,32 @@ export async function GET() {
     clients = 0;
   }
 
+  // 4. Pending Course Enrollments (awaiting receipt / admin approval)
+  try {
+    const enrSheet = await ensureEnrollmentsSheet();
+    const eRows = await enrSheet.getRows();
+    courseEnrollments = eRows.filter((r) => {
+      const enrollmentStatus = String(r.get("Enrollment_Status") || "pending")
+        .trim()
+        .toLowerCase();
+      const paymentStatus = String(r.get("Payment_Status") || "")
+        .trim()
+        .toLowerCase();
+
+      return (
+        enrollmentStatus === "pending" ||
+        enrollmentStatus === "pending_review" ||
+        paymentStatus === "pending_verification"
+      );
+    }).length;
+  } catch {
+    courseEnrollments = 0;
+  }
+
   return NextResponse.json({
     digitalOrders,
     announcements,
     clients,
+    courseEnrollments,
   });
 }
