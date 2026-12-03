@@ -5,7 +5,6 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useLanguage } from "./LanguageProvider";
-import NotificationBell from "./NotificationBell";
 
 export default function PublicNav() {
   const pathname = usePathname();
@@ -18,35 +17,44 @@ export default function PublicNav() {
     isInstructor?: boolean;
   } | null>(null);
 
+  async function refreshClientUser() {
+    try {
+      const res = await fetch("/api/client/me", { cache: "no-store" });
+      const data = await res.json();
+      if (data?.authenticated && data?.customer) {
+        setClientUser(data.customer);
+      } else {
+        setClientUser(null);
+      }
+    } catch {
+      setClientUser(null);
+    }
+  }
+
+  // ✅ pathname ሲቀየር refresh
   useEffect(() => {
-    let active = true;
-    fetch("/api/client/me", { cache: "no-store" })
-      .then((res) => res.json())
-      .then((data) => {
-        if (!active) return;
-        if (data?.authenticated && data?.customer) {
-          setClientUser({
-            fullName: data.customer.fullName || "",
-            email: data.customer.email || "",
-            isInstructor: Boolean(data.customer.isInstructor),
-          });
-        } else {
-          setClientUser(null);
-        }
-      })
-      .catch(() => {
-        if (active) setClientUser(null);
-      });
-    return () => {
-      active = false;
-    };
+    refreshClientUser();
   }, [pathname]);
+
+  // ✅ ሎግ ኢን / ሎግ አውት ሲደረግ ወዲያውኑ refresh
+  useEffect(() => {
+    function handleAuthChange() {
+      refreshClientUser();
+    }
+    window.addEventListener("client-auth-changed", handleAuthChange);
+    window.addEventListener("storage", handleAuthChange);
+    return () => {
+      window.removeEventListener("client-auth-changed", handleAuthChange);
+      window.removeEventListener("storage", handleAuthChange);
+    };
+  }, []);
 
   async function handleClientLogout() {
     await fetch("/api/client/logout", { method: "POST" });
     setClientUser(null);
     setOpen(false);
-    router.push("/client/login");
+    window.dispatchEvent(new Event("client-auth-changed"));
+    router.push("/");
     router.refresh();
   }
 
@@ -62,10 +70,13 @@ export default function PublicNav() {
     <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-slate-200 shadow-sm">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex items-center justify-between h-16">
-          {/* Brand Logo */}
           <Link href="/" className="flex items-center gap-2.5 group">
             <div className="w-11 h-11 rounded-xl bg-white border border-slate-200/80 p-1 flex items-center justify-center shadow-sm group-hover:shadow transition overflow-hidden shrink-0">
-              <img src="/logo.png" alt="Click Computer Center" className="w-full h-full object-contain" />
+              <img
+                src="/logo.png"
+                alt="Click Computer Center"
+                className="w-full h-full object-contain"
+              />
             </div>
             <div className="leading-tight">
               <p className="font-extrabold text-base tracking-tight">
@@ -78,12 +89,13 @@ export default function PublicNav() {
             </div>
           </Link>
 
-          {/* Desktop nav */}
           <nav className="hidden lg:flex items-center gap-1">
             {NAV.map((n) => {
               const active =
                 pathname === n.href ||
-                (n.href !== "/" && n.href !== "/store" && pathname?.startsWith(n.href + "/"));
+                (n.href !== "/" &&
+                  n.href !== "/store" &&
+                  pathname?.startsWith(n.href + "/"));
               return (
                 <Link
                   key={n.href}
@@ -100,15 +112,15 @@ export default function PublicNav() {
             })}
           </nav>
 
-          {/* Right actions */}
           <div className="flex items-center gap-2">
-            {/* Language toggle */}
             <div className="flex items-center bg-slate-100 rounded-lg p-1 text-xs font-bold">
               <button
                 type="button"
                 onClick={() => setLang("am")}
                 className={`px-2.5 py-1 rounded-md transition ${
-                  lang === "am" ? "bg-sky-600 text-white shadow-sm" : "text-slate-600 hover:text-slate-900"
+                  lang === "am"
+                    ? "bg-sky-600 text-white shadow-sm"
+                    : "text-slate-600 hover:text-slate-900"
                 }`}
               >
                 አማ
@@ -117,17 +129,16 @@ export default function PublicNav() {
                 type="button"
                 onClick={() => setLang("en")}
                 className={`px-2.5 py-1 rounded-md transition ${
-                  lang === "en" ? "bg-sky-600 text-white shadow-sm" : "text-slate-600 hover:text-slate-900"
+                  lang === "en"
+                    ? "bg-sky-600 text-white shadow-sm"
+                    : "text-slate-600 hover:text-slate-900"
                 }`}
               >
                 EN
               </button>
             </div>
 
-            {/* ✅ Notification Bell (የገባ ተጠቃሚ ብቻ) */}
-            {clientUser && <NotificationBell />}
-
-            {/* Client Auth */}
+            {/* ✅ Auth buttons */}
             {clientUser ? (
               <>
                 <Link
@@ -177,7 +188,6 @@ export default function PublicNav() {
           </div>
         </div>
 
-        {/* Mobile menu */}
         {open && (
           <div className="lg:hidden pb-4 space-y-1 border-t border-slate-100 pt-2">
             {NAV.map((n) => (
