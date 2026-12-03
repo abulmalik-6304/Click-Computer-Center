@@ -69,7 +69,7 @@ export async function POST(req: Request) {
       userRow.set("Last_Login", new Date().toISOString());
       await userRow.save();
     } catch {
-      /* ignore row save failure if needed */
+      /* ignore */
     }
 
     const token = signClientSession({
@@ -82,11 +82,31 @@ export async function POST(req: Request) {
 
     const res = NextResponse.json({
       success: true,
+      ok: true,
       customer: { customerId, fullName, email, phone, city },
     });
 
+    // ✅ 1. ዋናው session cookie
     res.cookies.set(CLIENT_COOKIE_NAME, token, {
       httpOnly: true,
+      sameSite: "lax",
+      path: "/",
+      maxAge: 60 * 60 * 24 * 7,
+      secure: process.env.NODE_ENV === "production",
+    });
+
+    // ✅ 2. ኢሜይል cookie (ለ me/route.ts)
+    res.cookies.set("client_email", email, {
+      httpOnly: false,
+      sameSite: "lax",
+      path: "/",
+      maxAge: 60 * 60 * 24 * 7,
+      secure: process.env.NODE_ENV === "production",
+    });
+
+    // ✅ 3. የሎግ ኢን ምልክት cookie (ለ PublicNav)
+    res.cookies.set("client_auth", "true", {
+      httpOnly: false,
       sameSite: "lax",
       path: "/",
       maxAge: 60 * 60 * 24 * 7,
