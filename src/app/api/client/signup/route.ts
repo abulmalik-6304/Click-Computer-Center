@@ -32,7 +32,6 @@ export async function POST(req: Request) {
       );
     }
 
-    // ✅ ይህ ነው ሁለተኛው ማረጋገጫ — ስልክ ቁጥር ባዶ ከሆነ ወይም ቅርጸቱ ትክክል ካልሆነ እዚሁ ያቆመዋል
     if (!phone || !isValidPhoneNumber(phone)) {
       return NextResponse.json(
         {
@@ -110,13 +109,33 @@ export async function POST(req: Request) {
     const res = NextResponse.json(
       {
         success: true,
+        ok: true,
         customer: { customerId, fullName, email, phone, city },
       },
       { status: 201 }
     );
 
+    // ✅ 1. ዋናው session cookie
     res.cookies.set(CLIENT_COOKIE_NAME, token, {
       httpOnly: true,
+      sameSite: "lax",
+      path: "/",
+      maxAge: 60 * 60 * 24 * 7,
+      secure: process.env.NODE_ENV === "production",
+    });
+
+    // ✅ 2. ኢሜይል cookie (ለ me/route.ts)
+    res.cookies.set("client_email", email, {
+      httpOnly: false,
+      sameSite: "lax",
+      path: "/",
+      maxAge: 60 * 60 * 24 * 7,
+      secure: process.env.NODE_ENV === "production",
+    });
+
+    // ✅ 3. የሎግ ኢን ምልክት cookie (ለ PublicNav)
+    res.cookies.set("client_auth", "true", {
+      httpOnly: false,
       sameSite: "lax",
       path: "/",
       maxAge: 60 * 60 * 24 * 7,
