@@ -298,13 +298,6 @@ export default function ClientDashboardPage() {
                   >
                     🛍️ ዕቃ ይግዙ
                   </Link>
-                  <button
-                    type="button"
-                    onClick={() => window.print()}
-                    className="px-4 py-2.5 rounded-xl bg-blue-950/60 hover:bg-blue-950 text-white font-bold border border-sky-300/30"
-                  >
-                    🖨️ ፕሪንት
-                  </button>
                 </div>
               </div>
 
