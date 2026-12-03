@@ -10,6 +10,11 @@ import {
   calculateNetProfit,
 } from "@/lib/financial-engine";
 import { buildEnrichedSales, mapExpenseRow } from "@/lib/data-mappers";
+import {
+  ensureWebCoursesSheet,
+  ensureEnrollmentsSheet,
+  ensureInstructorsSheet,
+} from "@/lib/web-courses";
 import DashboardClient from "./DashboardClient";
 
 export const revalidate = 0;
@@ -37,11 +42,7 @@ async function loadAnnouncements(role: string): Promise<AnnouncementSummary[]> {
         status: String(obj.Status || "Active").toLowerCase(),
       };
     });
-
-    // Only active
     all = all.filter((a) => a.status === "active");
-
-    // Role filter
     const r = role.toLowerCase();
     if (r === "staff") {
       all = all.filter((a) => a.targetRole === "all" || a.targetRole === "staff");
@@ -53,12 +54,92 @@ async function loadAnnouncements(role: string): Promise<AnnouncementSummary[]> {
           a.targetRole === "manager"
       );
     }
-    // Owner sees all
-
     all.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
     return all.slice(0, 3);
   } catch {
     return [];
+  }
+}
+
+// ✅ አዲስ: የስልጠና ስታቲስቲክስ
+async function loadTrainingStats() {
+  try {
+    const courseSheet = await ensureWebCoursesSheet();
+    const courseRows = await courseSheet.getRows();
+    const courses = courseRows.map((r) => r.toObject() as any);
+
+    const instSheet = await ensureInstructorsSheet();
+    const instRows = await instSheet.getRows();
+    const instructors = instRows.map((r) => r.toObject() as any);
+
+    const enrSheet = await ensureEnrollmentsSheet();
+    const enrRows = await enrSheet.getRows();
+    const enrollments = enrRows.map((r) => r.toObject() as any);
+
+    const uniqueStudents = new Set(
+      enrollments
+        .map((e) => String(e.Email || "").toLowerCase().trim())
+        .filter(Boolean)
+    );
+
+    return {
+      courses: {
+        total: courses.length,
+        active: courses.filter(
+          (c) => String(c.Status || "active").toLowerCase() !== "archived"
+        ).length,
+      },
+      instructors: {
+        total: instructors.length,
+        active: instructors.filter((i) =>
+          ["active", "approved"].includes(String(i.Status || "").toLowerCase())
+        ).length,
+        pending: instructors.filter(
+          (i) => String(i.Status || "").toLowerCase() === "pending"
+        ).length,
+      },
+      students: {
+        total: uniqueStudents.size,
+        approved: enrollments.filter((e) =>
+          ["approved", "enrolled", "active"].includes(
+            String(e.Enrollment_Status || "").toLowerCase()
+          )
+        ).length,
+        pending: enrollments.filter(
+          (e) => String(e.Enrollment_Status || "").toLowerCase() === "pending"
+        ).length,
+      },
+      enrollments: {
+        total: enrollments.length,
+        approved: enrollments.filter((e) =>
+          ["approved", "enrolled", "active"].includes(
+            String(e.Enrollment_Status || "").toLowerCase()
+          )
+        ).length,
+        pending: enrollments.filter(
+          (e) => String(e.Enrollment_Status || "").toLowerCase() === "pending"
+        ).length,
+        completed: enrollments.filter(
+          (e) => String(e.Enrollment_Status || "").toLowerCase() === "completed"
+        ).length,
+      },
+      recentEnrollments: enrollments
+        .sort((a, b) =>
+          String(b.Enrolled_At || b.Enrolled_Date || "").localeCompare(
+            String(a.Enrolled_At || a.Enrolled_Date || "")
+          )
+        )
+        .slice(0, 5)
+        .map((e) => ({
+          enrollmentId: String(e.Enrollment_ID || ""),
+          studentName: String(e.Student_Name || ""),
+          courseTitle: String(e.Course_Title || ""),
+          enrollmentStatus: String(e.Enrollment_Status || "pending"),
+          enrolledDate: String(e.Enrolled_Date || e.Enrolled_At || "").slice(0, 10),
+        })),
+    };
+  } catch {
+    return null;
   }
 }
 
@@ -68,13 +149,11 @@ export default async function DashboardPage() {
 
   const userRole = String((session.user as any).role || "staff").toLowerCase();
 
-  // ─── ዳታ መጫን ───
   let sales: any[] = [];
   let expenses: any[] = [];
   let inventory: any[] = [];
 
   try {
-    // ሽያጮች (Sales_TBL + Sales_Items_TBL)
     const salesSheet = await getSheet(SHEETS.SALES);
     const itemSheet = await getSheet(SHEETS.SALES_ITEMS);
     const [salesRows, itemRows] = await Promise.all([
@@ -86,12 +165,10 @@ export default async function DashboardPage() {
       itemRows.map((r) => r.toObject())
     );
 
-    // ወጪዎች
     const expSheet = await getSheet(SHEETS.EXPENSES);
     const expRows = await expSheet.getRows();
     expenses = expRows.map((r) => mapExpenseRow(r.toObject()));
 
-    // ኢንቨንትሪ
     const invSheet = await getSheet(SHEETS.INVENTORY);
     const invRows = await invSheet.getRows();
     inventory = invRows.map((r) => r.toObject());
@@ -99,12 +176,9 @@ export default async function DashboardPage() {
     console.error("Dashboard load error:", e);
   }
 
-  // ─── Announcements ───
   const announcements = await loadAnnouncements(userRole);
+  const trainingStats = await loadTrainingStats(); // ✅ አዲስ
 
-  // ═══════════════════════════════════════════════════════════
-  // ⚠️ FINANCIAL CALCULATIONS — DO NOT INLINE. Use engine only.
-  // ═══════════════════════════════════════════════════════════
   const today = new Date().toISOString().slice(0, 10);
   const yesterday = new Date();
   yesterday.setDate(yesterday.getDate() - 1);
@@ -120,7 +194,6 @@ export default async function DashboardPage() {
   const yestExpenses = calculateTodaysExpensesTotal(expenses as any, yesterdayStr);
   const yestProfit = calculateNetProfit(sales as any, expenses as any, yesterdayStr);
 
-  // ─── 7-day trend ───
   const trend7d: { date: string; revenue: number; profit: number }[] = [];
   for (let i = 6; i >= 0; i--) {
     const d = new Date();
@@ -133,7 +206,6 @@ export default async function DashboardPage() {
     });
   }
 
-  // ─── Inventory stats ───
   const inventoryStats = {
     total: inventory.length,
     lowStock: inventory.filter((r: any) => {
@@ -151,7 +223,6 @@ export default async function DashboardPage() {
     }, 0),
   };
 
-  // ─── Low stock (for alert list) ───
   const lowStock = inventory
     .filter((r: any) => {
       const stock = Number(r.Stock_Quantity ?? r.stock ?? 0);
@@ -166,12 +237,9 @@ export default async function DashboardPage() {
       stock: Number(r.Stock_Quantity ?? r.stock ?? 0),
     }));
 
-  // ─── Recent sales ───
   const recentSales = sales
     .slice()
-    .sort((a: any, b: any) =>
-      String(b.date).localeCompare(String(a.date))
-    )
+    .sort((a: any, b: any) => String(b.date).localeCompare(String(a.date)))
     .slice(0, 5)
     .map((s: any) => ({
       id: s.salesId,
@@ -182,20 +250,17 @@ export default async function DashboardPage() {
       amount: Number(s.totalAmount || 0),
     }));
 
-  // ─── Recent announcements ───
   const recentAnnouncements = announcements.map((a) => ({
     id: a.id,
     title: a.title,
     date: a.date,
   }));
 
-  // ─── Deltas ───
   const pct = (curr: number, prev: number) => {
     if (prev === 0) return curr > 0 ? 100 : 0;
     return Math.round(((curr - prev) / Math.abs(prev)) * 1000) / 10;
   };
 
-  // ─── Initial data for client ───
   const initialData = {
     ts: Date.now(),
     today: {
@@ -219,9 +284,10 @@ export default async function DashboardPage() {
     },
     trend7d,
     lowStock,
-    inventoryStats, // ✅ አዲስ
+    inventoryStats,
     recentSales,
     recentAnnouncements,
+    trainingStats, // ✅ አዲስ
   };
 
   return <DashboardClient initialData={initialData} />;
