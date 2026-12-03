@@ -9,6 +9,28 @@ import PublicFooter from "@/components/public/PublicFooter";
 import StudentClassroomWorkspace from "@/components/courses/StudentClassroomWorkspace";
 import InstructorTeachingWorkspace from "@/components/courses/InstructorTeachingWorkspace";
 
+type Tab =
+  | "overview"
+  | "orders"
+  | "digital"
+  | "training"
+  | "classroom"
+  | "instructor"
+  | "messages"
+  | "settings";
+
+interface AppNotification {
+  id: string;
+  title: string;
+  titleEn: string;
+  message: string;
+  messageEn: string;
+  isRead: boolean;
+  link?: string;
+  createdAt: string;
+  type: string;
+}
+
 export default function ClientDashboardPage() {
   const [loading, setLoading] = useState(true);
   const [client, setClient] = useState<any>(null);
@@ -16,20 +38,12 @@ export default function ClientDashboardPage() {
   const [digitalOrders, setDigitalOrders] = useState<any[]>([]);
   const [enrollments, setEnrollments] = useState<any[]>([]);
   const [courses, setCourses] = useState<any[]>([]);
-  const [messages, setMessages] = useState<any[]>([]);
+  const [notifications, setNotifications] = useState<AppNotification[]>([]);
+  const [unreadCount, setUnreadCount] = useState(0);
   const [instructorProfile, setInstructorProfile] = useState<any>(null);
   const [instructorStudents, setInstructorStudents] = useState<any[]>([]);
 
-  const [tab, setTab] = useState<
-    | "overview"
-    | "orders"
-    | "digital"
-    | "training"
-    | "classroom"
-    | "instructor"
-    | "messages"
-    | "settings"
-  >("overview");
+  const [tab, setTab] = useState<Tab>("overview");
   const [selectedEnrollmentId, setSelectedEnrollmentId] = useState<string>("");
 
   const [settingsForm, setSettingsForm] = useState({
@@ -46,23 +60,31 @@ export default function ClientDashboardPage() {
   const [savingSettings, setSavingSettings] = useState(false);
   const [notice, setNotice] = useState("");
 
+  // ✅ አሰልጣኝ ስለመሆኑ
+  const isRegisteredInstructor =
+    instructorProfile &&
+    ["active", "approved"].includes(
+      String(instructorProfile.status || "").toLowerCase()
+    );
+
   async function loadAllDashboardData() {
     setLoading(true);
     try {
-      const [accRes, crsRes, instRes] = await Promise.all([
+      const [accRes, crsRes, instRes, notifRes] = await Promise.all([
         fetch("/api/client/account", { cache: "no-store" }),
         fetch("/api/courses", { cache: "no-store" }),
         fetch("/api/courses/instructor-portal", { cache: "no-store" }),
+        fetch("/api/notifications", { cache: "no-store" }),
       ]);
 
       const accData = await accRes.json();
       const crsData = await crsRes.json();
 
       const resolvedClient = accData?.client || {
-        fullName: accData?.user?.name || "Customer",
-        email: accData?.user?.email || "",
-        phone: accData?.user?.phone || "",
-        photoUrl: accData?.user?.image || "",
+        fullName: "Customer",
+        email: "",
+        phone: "",
+        photoUrl: "",
       };
       setClient(resolvedClient);
 
@@ -90,42 +112,9 @@ export default function ClientDashboardPage() {
         setSelectedEnrollmentId(enrList[0].enrollmentId);
       }
 
-      const sysMsgs: Array<{
-        id: string;
-        title: string;
-        body: string;
-        date: string;
-      }> = [];
-      for (const e of enrList) {
-        if (e.instructorRemark || e.startDate) {
-          sysMsgs.push({
-            id: `enr-${e.enrollmentId}`,
-            title: `ስልጠና: ${e.courseTitle}`,
-            body:
-              e.instructorRemark ||
-              (e.startDate
-                ? `ስልጠናው የሚጀምርበት ቀን: ${e.startDate}`
-                : "ምዝገባዎ ተረጋግጧል"),
-            date: e.startDate || e.enrolledDate || "",
-          });
-        }
-      }
-      if (Array.isArray(accData?.announcements)) {
-        for (const a of accData.announcements) {
-          sysMsgs.push({
-            id: a.id || String(Math.random()),
-            title: a.title || "የስልጠና ማሳሰቢያ",
-            body: a.message || a.body || "",
-            date: a.createdAt || "",
-          });
-        }
-      }
-      setMessages(sysMsgs);
+      if (Array.isArray(crsData?.courses)) setCourses(crsData.courses);
 
-      if (Array.isArray(crsData?.courses)) {
-        setCourses(crsData.courses);
-      }
-
+      // ✅ የአሰልጣኝ ዳታ
       if (instRes.ok) {
         const instData = await instRes.json();
         if (instData?.ok && instData?.instructor) {
@@ -133,18 +122,16 @@ export default function ClientDashboardPage() {
           setInstructorStudents(
             Array.isArray(instData.students) ? instData.students : []
           );
-          setSettingsForm((prev) => ({
-            ...prev,
-            bankName: instData.instructor.bankName || prev.bankName,
-            accountName:
-              instData.instructor.accountName ||
-              instData.instructor.fullName ||
-              prev.accountName,
-            accountNumber:
-              instData.instructor.accountNumber || prev.accountNumber,
-            photoUrl: instData.instructor.photoUrl || prev.photoUrl,
-          }));
         }
+      }
+
+      // ✅ የማሳወቂያ ዳታ
+      if (notifRes.ok) {
+        const notifData = await notifRes.json();
+        setNotifications(
+          Array.isArray(notifData.notifications) ? notifData.notifications : []
+        );
+        setUnreadCount(Number(notifData.unreadCount || 0));
       }
     } catch {}
     setLoading(false);
@@ -200,6 +187,18 @@ export default function ClientDashboardPage() {
     }
   }
 
+  async function markNotifRead(id: string) {
+    await fetch("/api/notifications", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "mark_read", id }),
+    });
+    setNotifications((prev) =>
+      prev.map((n) => (n.id === id ? { ...n, isRead: true } : n))
+    );
+    setUnreadCount((c) => Math.max(0, c - 1));
+  }
+
   const activeEnrollment =
     enrollments.find((e) => e.enrollmentId === selectedEnrollmentId) ||
     enrollments[0] ||
@@ -208,22 +207,42 @@ export default function ClientDashboardPage() {
     ? courses.find((c) => c.id === activeEnrollment.courseId) || null
     : null;
 
-  // አሰልጣኝ በአድሚኑ ተመዝግቦ active/approved ሲሆን ብቻ የአሰልጣኝ ክፍል ይታያል
-  const isRegisteredInstructor =
-    instructorProfile &&
-    ["active", "approved"].includes(
-      String(instructorProfile.status || "").toLowerCase()
-    );
-
   const instructorCourses = instructorProfile
     ? courses.filter((c) =>
         (instructorProfile.assignedCourseIds || []).includes(c.id)
       )
     : [];
 
+  // ✅ የሚታዩ ታቦች (በሚና መሠረት)
+  const visibleTabs: { key: Tab; label: string; badge?: number; icon: string }[] = [
+    { key: "overview", label: "📊 አጠቃላይ እይታ", icon: "📊" },
+    { key: "orders", label: `📦 የፊዚካል ኦርደር (${orders.length})`, icon: "📦" },
+    { key: "digital", label: `⚡ ዲጂታል ግዥ (${digitalOrders.length})`, icon: "⚡" },
+    { key: "training", label: `🎓 ስልጠና (${enrollments.length})`, icon: "🎓" },
+    { key: "classroom", label: "🏫 የመማሪያ ክፍል", icon: "🏫" },
+  ];
+
+  if (isRegisteredInstructor) {
+    visibleTabs.push({
+      key: "instructor",
+      label: "👨‍🏫 የአሰልጣኝ ክፍል",
+      icon: "👨‍🏫",
+    });
+  }
+
+  visibleTabs.push(
+    {
+      key: "messages",
+      label: `✉️ መልዕክቶች${unreadCount > 0 ? ` (${unreadCount})` : ""}`,
+      icon: "✉️",
+      badge: unreadCount,
+    },
+    { key: "settings", label: "⚙️ ሴቲንግ & ባንክ", icon: "⚙️" }
+  );
+
   return (
     <LanguageProvider>
-      <div className="bg-slate-50 text-slate-900">
+      <div className="bg-slate-50 text-slate-900 min-h-screen">
         <PublicNav />
 
         <div className="max-w-6xl mx-auto px-4 sm:px-6 py-6 space-y-6">
@@ -233,11 +252,12 @@ export default function ClientDashboardPage() {
             </div>
           ) : (
             <>
+              {/* Hero */}
               <div className="rounded-2xl bg-gradient-to-r from-blue-900 via-blue-800 to-sky-700 text-white p-5 sm:p-6 shadow-sm flex flex-wrap items-center justify-between gap-4 no-print">
                 <div className="flex items-center gap-4">
-                  {settingsForm.photoUrl || client?.photoUrl ? (
+                  {settingsForm.photoUrl ? (
                     <img
-                      src={settingsForm.photoUrl || client.photoUrl}
+                      src={settingsForm.photoUrl}
                       alt={client?.fullName || "User"}
                       className="w-14 h-14 rounded-full object-cover border-2 border-sky-300"
                     />
@@ -248,15 +268,19 @@ export default function ClientDashboardPage() {
                   )}
                   <div>
                     <p className="text-[11px] font-bold text-sky-200 uppercase tracking-wider">
-                      Click Computer Center · Account Dashboard
+                      Click Computer Center · Dashboard
                     </p>
-                    <h1 className="text-xl sm:text-2xl font-bold mt-0.5">
+                    <h1 className="text-xl sm:text-2xl font-bold mt-0.5 flex items-center gap-2">
                       {client?.fullName || "ደንበኛ"}
+                      {isRegisteredInstructor && (
+                        <span className="text-[10px] px-2 py-0.5 rounded-full bg-orange-500 text-white font-bold">
+                          👨‍🏫 አሰልጣኝ
+                        </span>
+                      )}
                     </h1>
                     <p className="text-xs text-sky-100 mt-0.5">
                       {client?.email || ""}
                       {client?.phone ? ` · ${client.phone}` : ""}
-                      {settingsForm.city ? ` · ${settingsForm.city}` : ""}
                     </p>
                   </div>
                 </div>
@@ -290,128 +314,81 @@ export default function ClientDashboardPage() {
                 </div>
               )}
 
+              {/* Tabs */}
               <div className="flex flex-wrap gap-2 border-b border-sky-100 pb-3 text-xs font-bold no-print">
-                <button
-                  type="button"
-                  onClick={() => setTab("overview")}
-                  className={`px-3.5 py-2 rounded-xl ${
-                    tab === "overview"
-                      ? "bg-blue-600 text-white"
-                      : "bg-white text-slate-700 border border-slate-200"
-                  }`}
-                >
-                  📊 አጠቃላይ እይታ
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setTab("orders")}
-                  className={`px-3.5 py-2 rounded-xl ${
-                    tab === "orders"
-                      ? "bg-blue-600 text-white"
-                      : "bg-white text-slate-700 border border-slate-200"
-                  }`}
-                >
-                  📦 የፊዚካል ኦርደር ({orders.length})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setTab("digital")}
-                  className={`px-3.5 py-2 rounded-xl ${
-                    tab === "digital"
-                      ? "bg-blue-600 text-white"
-                      : "bg-white text-slate-700 border border-slate-200"
-                  }`}
-                >
-                  ⚡ ዲጂታል ግዥ ({digitalOrders.length})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setTab("training")}
-                  className={`px-3.5 py-2 rounded-xl ${
-                    tab === "training"
-                      ? "bg-blue-600 text-white"
-                      : "bg-white text-slate-700 border border-slate-200"
-                  }`}
-                >
-                  🎓 ስልጠና &amp; ሰርትፊኬት ({enrollments.length})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setTab("classroom")}
-                  className={`px-3.5 py-2 rounded-xl ${
-                    tab === "classroom"
-                      ? "bg-blue-600 text-white"
-                      : "bg-white text-slate-700 border border-slate-200"
-                  }`}
-                >
-                  🏫 የመማሪያ ክፍል
-                </button>
-                {isRegisteredInstructor && (
+                {visibleTabs.map((t) => (
                   <button
+                    key={t.key}
                     type="button"
-                    onClick={() => setTab("instructor")}
-                    className={`px-3.5 py-2 rounded-xl ${
-                      tab === "instructor"
+                    onClick={() => setTab(t.key)}
+                    className={`px-3.5 py-2 rounded-xl relative ${
+                      tab === t.key
                         ? "bg-blue-600 text-white"
                         : "bg-white text-slate-700 border border-slate-200"
                     }`}
                   >
-                    👨‍🏫 የአሰልጣኝ ክፍል
+                    {t.label}
+                    {t.badge && t.badge > 0 ? (
+                      <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center border-2 border-white">
+                        {t.badge > 9 ? "9+" : t.badge}
+                      </span>
+                    ) : null}
                   </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => setTab("messages")}
-                  className={`px-3.5 py-2 rounded-xl ${
-                    tab === "messages"
-                      ? "bg-blue-600 text-white"
-                      : "bg-white text-slate-700 border border-slate-200"
-                  }`}
-                >
-                  ✉️ መልዕክቶች ({messages.length})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setTab("settings")}
-                  className={`px-3.5 py-2 rounded-xl ${
-                    tab === "settings"
-                      ? "bg-blue-600 text-white"
-                      : "bg-white text-slate-700 border border-slate-200"
-                  }`}
-                >
-                  ⚙️ ሴቲንግ &amp; ባንክ
-                </button>
+                ))}
               </div>
 
+              {/* Overview */}
               {tab === "overview" && (
-                <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
-                  <div className="bg-white rounded-2xl border border-sky-100 p-4">
-                    <p className="text-slate-500">የፊዚካል ዕቃ ኦርደር</p>
-                    <p className="text-2xl font-extrabold text-blue-900 mt-1">
-                      {orders.length}
-                    </p>
+                <div className="space-y-4">
+                  <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
+                    <div className="bg-white rounded-2xl border border-sky-100 p-4">
+                      <p className="text-slate-500">የፊዚካል ኦርደር</p>
+                      <p className="text-2xl font-extrabold text-blue-900 mt-1">
+                        {orders.length}
+                      </p>
+                    </div>
+                    <div className="bg-white rounded-2xl border border-sky-100 p-4">
+                      <p className="text-slate-500">የዲጂታል ግዥ</p>
+                      <p className="text-2xl font-extrabold text-sky-700 mt-1">
+                        {digitalOrders.length}
+                      </p>
+                    </div>
+                    <div className="bg-white rounded-2xl border border-sky-100 p-4">
+                      <p className="text-slate-500">የስልጠና ምዝገባ</p>
+                      <p className="text-2xl font-extrabold text-blue-900 mt-1">
+                        {enrollments.length}
+                      </p>
+                    </div>
+                    <div className="bg-white rounded-2xl border border-sky-100 p-4">
+                      <p className="text-slate-500">አዲስ መልዕክት</p>
+                      <p className="text-2xl font-extrabold text-rose-600 mt-1">
+                        {unreadCount}
+                      </p>
+                    </div>
                   </div>
-                  <div className="bg-white rounded-2xl border border-sky-100 p-4">
-                    <p className="text-slate-500">የዲጂታል ግዥዎች</p>
-                    <p className="text-2xl font-extrabold text-sky-700 mt-1">
-                      {digitalOrders.length}
-                    </p>
-                  </div>
-                  <div className="bg-white rounded-2xl border border-sky-100 p-4">
-                    <p className="text-slate-500">የተመዘገቡት ስልጠናዎች</p>
-                    <p className="text-2xl font-extrabold text-blue-900 mt-1">
-                      {enrollments.length}
-                    </p>
-                  </div>
-                  <div className="bg-white rounded-2xl border border-sky-100 p-4">
-                    <p className="text-slate-500">የስልጠና ማሳሰቢያዎች</p>
-                    <p className="text-2xl font-extrabold text-sky-700 mt-1">
-                      {messages.length}
-                    </p>
-                  </div>
+
+                  {isRegisteredInstructor && (
+                    <div className="bg-gradient-to-r from-orange-50 to-amber-50 border border-orange-200 rounded-2xl p-4">
+                      <p className="font-bold text-orange-900 text-sm">
+                        👨‍🏫 የአሰልጣኝ ሁኔታ
+                      </p>
+                      <p className="text-xs text-orange-800 mt-1">
+                        {instructorStudents.length} ተማሪዎች ·{" "}
+                        {(instructorProfile.assignedCourseIds || []).length} ኮርሶች
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => setTab("instructor")}
+                        className="mt-2 px-3 py-1.5 rounded-lg bg-orange-500 text-white font-bold text-xs"
+                      >
+                        የአሰልጣኝ ክፍል ክፈት →
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
 
+              {/* Orders */}
               {tab === "orders" && (
                 <div className="print-report bg-white rounded-2xl border border-sky-100 p-5 space-y-3 text-xs">
                   <h2 className="font-bold text-blue-950 text-base">
@@ -428,13 +405,11 @@ export default function ClientDashboardPage() {
                         >
                           <div>
                             <p className="font-bold text-slate-900">
-                              #{o.orderId || o.id} ·{" "}
-                              {o.itemName || o.productName || "Order"}
+                              #{o.orderId || o.id} · {o.itemName || o.productName || "Order"}
                             </p>
                             <p className="text-slate-500">
                               {o.createdAt || ""} · ዋጋ:{" "}
-                              {Number(o.total || o.amount || 0).toLocaleString()}{" "}
-                              ETB
+                              {Number(o.total || o.amount || 0).toLocaleString()} ETB
                             </p>
                           </div>
                           <span className="px-3 py-1 rounded-full bg-sky-100 text-blue-900 font-bold">
@@ -447,6 +422,7 @@ export default function ClientDashboardPage() {
                 </div>
               )}
 
+              {/* Digital */}
               {tab === "digital" && (
                 <div className="print-report bg-white rounded-2xl border border-sky-100 p-5 space-y-3 text-xs">
                   <h2 className="font-bold text-blue-950 text-base">
@@ -467,10 +443,7 @@ export default function ClientDashboardPage() {
                               {d.productTitle || d.title || "Digital Item"}
                             </p>
                             <p className="text-slate-500">
-                              {Number(
-                                d.amount || d.price || 0
-                              ).toLocaleString()}{" "}
-                              ETB
+                              {Number(d.amount || d.price || 0).toLocaleString()} ETB
                             </p>
                           </div>
                           <span className="px-3 py-1 rounded-full bg-blue-100 text-blue-900 font-bold">
@@ -483,6 +456,7 @@ export default function ClientDashboardPage() {
                 </div>
               )}
 
+              {/* Training */}
               {tab === "training" && (
                 <div className="print-report bg-white rounded-2xl border border-sky-100 p-5 space-y-4 text-xs">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -510,7 +484,6 @@ export default function ClientDashboardPage() {
                         ].includes(
                           String(enr.enrollmentStatus || "").toLowerCase()
                         );
-
                         return (
                           <div
                             key={enr.enrollmentId}
@@ -521,41 +494,27 @@ export default function ClientDashboardPage() {
                                 <p className="font-bold text-slate-900 text-sm">
                                   {enr.courseTitle}
                                 </p>
-                                <p className="text-slate-500">
-                                  {enr.enrollmentId}
-                                  {enr.batchId ? ` · ባች: ${enr.batchId}` : ""}
-                                </p>
+                                <p className="text-slate-500">{enr.enrollmentId}</p>
                               </div>
                               <span className="px-2.5 py-1 rounded-full bg-blue-100 text-blue-900 font-bold">
-                                {isApproved
-                                  ? "✅ ምዝገባ ተረጋግጧል (Approved)"
-                                  : enr.enrollmentStatus || "pending"}
+                                {isApproved ? "✅ Approved" : enr.enrollmentStatus || "pending"}
                               </span>
                             </div>
-
                             <p>
-                              <strong>የስልጠና ክፍያ:</strong>{" "}
+                              <strong>ክፍያ:</strong>{" "}
                               {Number(enr.paidAmount || 0).toLocaleString()} /{" "}
                               {Number(enr.totalFee || 0).toLocaleString()} ETB
-                              (ቀሪ:{" "}
-                              {Number(
-                                enr.remainingBalance || 0
-                              ).toLocaleString()}{" "}
-                              ETB)
                             </p>
-
                             {enr.startDate && (
                               <p className="text-blue-900 font-semibold">
                                 📅 የሚጀምርበት ቀን: {enr.startDate}
                               </p>
                             )}
-
                             {enr.instructorRemark && (
                               <p className="text-slate-700 bg-white p-2.5 rounded-xl border border-sky-100">
                                 💬 {enr.instructorRemark}
                               </p>
                             )}
-
                             <div className="flex flex-wrap gap-2 pt-1 no-print">
                               <button
                                 type="button"
@@ -572,7 +531,7 @@ export default function ClientDashboardPage() {
                                   href={`/courses/certificate/${enr.enrollmentId}`}
                                   className="px-3 py-1.5 rounded-lg bg-sky-700 text-white font-bold"
                                 >
-                                  🏆 ሰርትፊኬት ፋይል / ፕሪንት
+                                  🏆 ሰርትፊኬት
                                 </Link>
                               )}
                             </div>
@@ -584,6 +543,7 @@ export default function ClientDashboardPage() {
                 </div>
               )}
 
+              {/* Classroom */}
               {tab === "classroom" && (
                 <div className="space-y-4">
                   {activeEnrollment ? (
@@ -607,6 +567,7 @@ export default function ClientDashboardPage() {
                 </div>
               )}
 
+              {/* Instructor */}
               {tab === "instructor" && isRegisteredInstructor && (
                 <div className="space-y-6">
                   <InstructorTeachingWorkspace
@@ -620,27 +581,63 @@ export default function ClientDashboardPage() {
                 </div>
               )}
 
+              {/* Messages */}
               {tab === "messages" && (
                 <div className="bg-white rounded-2xl border border-sky-100 p-5 space-y-3 text-xs">
-                  <h2 className="font-bold text-blue-950 text-base">
-                    ✉️ የስልጠና ማሳሰቢያ እና የመጀመሪያ ቀን መልዕክቶች
-                  </h2>
-                  {messages.length === 0 ? (
+                  <div className="flex items-center justify-between">
+                    <h2 className="font-bold text-blue-950 text-base">
+                      ✉️ መልዕክቶች ({notifications.length})
+                    </h2>
+                    {unreadCount > 0 && (
+                      <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 font-bold text-[11px]">
+                        {unreadCount} አዲስ
+                      </span>
+                    )}
+                  </div>
+                  {notifications.length === 0 ? (
                     <p className="text-slate-500 py-4">አዲስ መልዕክት የለም።</p>
                   ) : (
                     <div className="space-y-2.5">
-                      {messages.map((m) => (
+                      {notifications.map((m) => (
                         <div
                           key={m.id}
-                          className="p-4 rounded-xl border border-sky-100 bg-sky-50/40 space-y-1"
+                          className={`p-4 rounded-xl border space-y-1 ${
+                            !m.isRead
+                              ? "bg-sky-50/60 border-sky-300"
+                              : "bg-white border-slate-200"
+                          }`}
                         >
                           <div className="flex items-center justify-between gap-2">
-                            <p className="font-bold text-blue-950">{m.title}</p>
+                            <p className="font-bold text-blue-950 flex items-center gap-2">
+                              {!m.isRead && (
+                                <span className="w-2 h-2 rounded-full bg-rose-500" />
+                              )}
+                              {m.title}
+                            </p>
                             <span className="text-[11px] text-slate-500">
-                              {m.date}
+                              {m.createdAt?.slice(0, 16).replace("T", " ")}
                             </span>
                           </div>
-                          <p className="text-slate-700">{m.body}</p>
+                          <p className="text-slate-700">{m.message}</p>
+                          <div className="flex gap-2 pt-1">
+                            {!m.isRead && (
+                              <button
+                                type="button"
+                                onClick={() => markNotifRead(m.id)}
+                                className="text-[11px] font-bold text-sky-700 hover:underline"
+                              >
+                                ✓ አንብቤዋለሁ
+                              </button>
+                            )}
+                            {m.link && (
+                              <Link
+                                href={m.link}
+                                className="text-[11px] font-bold text-orange-600 hover:underline"
+                              >
+                                → ይመልከቱ
+                              </Link>
+                            )}
+                          </div>
                         </div>
                       ))}
                     </div>
@@ -648,182 +645,8 @@ export default function ClientDashboardPage() {
                 </div>
               )}
 
+              {/* Settings */}
               {tab === "settings" && (
                 <form
                   onSubmit={handleSaveSettings}
-                  className="bg-white rounded-2xl border border-sky-100 p-6 max-w-3xl space-y-5 text-xs"
-                >
-                  <h2 className="font-bold text-blue-950 text-base">
-                    ⚙️ የአካውንት ሴቲንግ — ፕሮፋይል ፎቶ Upload፣ አድራሻ እና የባንክ መረጃ
-                  </h2>
-
-                  <div className="flex flex-wrap items-center gap-4 p-4 rounded-2xl bg-sky-50/60 border border-sky-100">
-                    {settingsForm.photoUrl ? (
-                      <img
-                        src={settingsForm.photoUrl}
-                        alt="Profile"
-                        className="w-16 h-16 rounded-full object-cover border-2 border-blue-600"
-                      />
-                    ) : (
-                      <div className="w-16 h-16 rounded-full bg-blue-600 text-white font-extrabold text-xl flex items-center justify-center">
-                        {(settingsForm.fullName || "U")[0]}
-                      </div>
-                    )}
-
-                    <div className="space-y-1.5">
-                      <label className="font-bold text-slate-900 block">
-                        የፕሮፋይል ፎቶ Upload ያድርጉ (ከኮምፒውተር / ስልክ)
-                      </label>
-                      <input
-                        type="file"
-                        accept="image/*"
-                        disabled={uploadingPhoto}
-                        onChange={(e) => handlePhotoUpload(e.target.files?.[0])}
-                        className="block text-xs text-slate-700 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:font-bold file:bg-blue-600 file:text-white hover:file:bg-blue-700"
-                      />
-                      {uploadingPhoto && (
-                        <p className="text-[11px] text-blue-700 font-semibold">
-                          ፎቶ በመጫን ላይ...
-                        </p>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="grid sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="font-semibold block mb-1">
-                        ሙሉ ስም
-                      </label>
-                      <input
-                        value={settingsForm.fullName}
-                        onChange={(e) =>
-                          setSettingsForm({
-                            ...settingsForm,
-                            fullName: e.target.value,
-                          })
-                        }
-                        className="w-full border border-slate-300 rounded-xl px-3 py-2"
-                      />
-                    </div>
-                    <div>
-                      <label className="font-semibold block mb-1">
-                        ስልክ ቁጥር
-                      </label>
-                      <input
-                        value={settingsForm.phone}
-                        onChange={(e) =>
-                          setSettingsForm({
-                            ...settingsForm,
-                            phone: e.target.value,
-                          })
-                        }
-                        className="w-full border border-slate-300 rounded-xl px-3 py-2"
-                      />
-                    </div>
-                    <div>
-                      <label className="font-semibold block mb-1">
-                        ከተማ / ክልል
-                      </label>
-                      <input
-                        value={settingsForm.city}
-                        onChange={(e) =>
-                          setSettingsForm({
-                            ...settingsForm,
-                            city: e.target.value,
-                          })
-                        }
-                        className="w-full border border-slate-300 rounded-xl px-3 py-2"
-                      />
-                    </div>
-                    <div>
-                      <label className="font-semibold block mb-1">
-                        ዝርዝር አድራሻ
-                      </label>
-                      <input
-                        value={settingsForm.address}
-                        onChange={(e) =>
-                          setSettingsForm({
-                            ...settingsForm,
-                            address: e.target.value,
-                          })
-                        }
-                        className="w-full border border-slate-300 rounded-xl px-3 py-2"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="p-4 rounded-2xl bg-sky-50/50 border border-sky-200 space-y-3">
-                    <p className="font-bold text-blue-950">
-                      🏦 የባንክ መረጃ (Account Name, Account Number &amp; Bank
-                      Name)
-                    </p>
-                    <div className="grid sm:grid-cols-3 gap-3">
-                      <div>
-                        <label className="font-semibold block mb-1">
-                          የባንክ ስም
-                        </label>
-                        <input
-                          placeholder="ለምሳሌ: CBE, Telebirr, Dashen"
-                          value={settingsForm.bankName}
-                          onChange={(e) =>
-                            setSettingsForm({
-                              ...settingsForm,
-                              bankName: e.target.value,
-                            })
-                          }
-                          className="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white"
-                        />
-                      </div>
-                      <div>
-                        <label className="font-semibold block mb-1">
-                          የአካውንት ስም (Account Name)
-                        </label>
-                        <input
-                          placeholder="የባንክ ደብተር / አካውንት ስም"
-                          value={settingsForm.accountName}
-                          onChange={(e) =>
-                            setSettingsForm({
-                              ...settingsForm,
-                              accountName: e.target.value,
-                            })
-                          }
-                          className="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white"
-                        />
-                      </div>
-                      <div>
-                        <label className="font-semibold block mb-1">
-                          የአካውንት ቁጥር (Account Number)
-                        </label>
-                        <input
-                          placeholder="1000..."
-                          value={settingsForm.accountNumber}
-                          onChange={(e) =>
-                            setSettingsForm({
-                              ...settingsForm,
-                              accountNumber: e.target.value,
-                            })
-                          }
-                          className="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white"
-                        />
-                      </div>
-                    </div>
-                  </div>
-
-                  <button
-                    type="submit"
-                    disabled={savingSettings || uploadingPhoto}
-                    className="px-6 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold"
-                  >
-                    {savingSettings ? "በማስቀመጥ ላይ..." : "💾 ለውጦችን አስቀምጥ"}
-                  </button>
-                </form>
-              )}
-            </>
-          )}
-        </div>
-
-        <PublicFooter />
-      </div>
-    </LanguageProvider>
-  );
-}
+                  className="bg-white rounded-2xl border border-sky-100 p-6 max-w
