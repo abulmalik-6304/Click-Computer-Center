@@ -4,6 +4,7 @@ import { getSheet, getDoc, invalidateSheetCache } from "@/lib/google-sheets";
 export const WEB_COURSES_SHEET = "Web_Courses_TBL";
 export const ENROLLMENTS_SHEET = "Course_Enrollments_TBL";
 export const INSTRUCTORS_SHEET = "Course_Instructors_TBL";
+export const NOTIFICATIONS_SHEET = "Course_Notifications_TBL";
 
 export interface CourseLesson {
   id: string;
@@ -28,6 +29,8 @@ export interface WebCourse {
   gradient: string;
   highlights: { am: string; en: string }[];
   status: "active" | "archived";
+  /** ✅ አዲስ: የድርጅቱ የውስጥ ኮርስ መሆኑን የሚያሳይ */
+  isInternal?: boolean;
 }
 
 export function extractYouTubeVideoId(urlOrId: string): string {
@@ -47,13 +50,11 @@ export function extractYouTubeVideoId(urlOrId: string): string {
   return "";
 }
 
+// ✅ ሁሉም የውስጥ (In-house) ኮርሶች ብቻ
 export const DEFAULT_COURSES: WebCourse[] = [
   {
     id: "basic-computer",
-    title: {
-      am: "መሰረታዊ የኮምፒውተር ትምህርት",
-      en: "Basic Computer Skills",
-    },
+    title: { am: "መሰረታዊ የኮምፒውተር ትምህርት", en: "Basic Computer Skills" },
     description: {
       am: "የኮምፒውተር መሰረታዊ ክህሎቶች — Windows, MS Office (Word, Excel, PowerPoint), ኢንተርኔት እና ኢሜል።",
       en: "Computer fundamentals — Windows, MS Office (Word, Excel, PowerPoint), internet & email.",
@@ -71,6 +72,7 @@ export const DEFAULT_COURSES: WebCourse[] = [
       { am: "ሰርተፊኬት", en: "Certificate" },
     ],
     status: "active",
+    isInternal: true,
   },
   {
     id: "graphics-design",
@@ -92,6 +94,7 @@ export const DEFAULT_COURSES: WebCourse[] = [
       { am: "ፍሪላንስ", en: "Freelance ready" },
     ],
     status: "active",
+    isInternal: true,
   },
   {
     id: "video-editing",
@@ -113,6 +116,7 @@ export const DEFAULT_COURSES: WebCourse[] = [
       { am: "YouTube ዝግጁ", en: "YouTube ready" },
     ],
     status: "active",
+    isInternal: true,
   },
   {
     id: "digital-marketing",
@@ -134,6 +138,7 @@ export const DEFAULT_COURSES: WebCourse[] = [
       { am: "SEO", en: "SEO" },
     ],
     status: "active",
+    isInternal: true,
   },
 ];
 
@@ -184,19 +189,20 @@ function parseCourseRow(o: any): WebCourse {
     youtubePlaylistId: String(o.YouTube_Playlist_ID || "").trim(),
     lessons,
     gradient: String(o.Gradient || "from-slate-500 to-slate-700").trim(),
-    highlights: hAm.map((h, i) => ({
-      am: h,
-      en: hEn[i] || h,
-    })),
+    highlights: hAm.map((h, i) => ({ am: h, en: hEn[i] || h })),
     status:
       String(o.Status || "active").toLowerCase() === "archived"
         ? "archived"
         : "active",
+    isInternal: true, // ✅ ከSheet የመጡም የውስጥ ናቸው
   };
 }
 
-// ✅ ሁሉንም ኮርሶች ያነባል (ነባሮቹን ሳያጠፋ ከ Sheet ጋር ያዋህዳል)
-export async function getWebCourses(includeArchived = false): Promise<WebCourse[]> {
+// ✅ አሁን isInternalOnly = true (default) ሁሉንም የውስጥ ኮርሶች ብቻ ይመልሳል
+export async function getWebCourses(
+  includeArchived = false,
+  isInternalOnly = true
+): Promise<WebCourse[]> {
   try {
     const sheet = await getSheet(WEB_COURSES_SHEET);
     const rows = await sheet.getRows();
@@ -212,7 +218,10 @@ export async function getWebCourses(includeArchived = false): Promise<WebCourse[
       map.set(sc.id, sc);
     }
 
-    const merged = Array.from(map.values());
+    let merged = Array.from(map.values());
+    if (isInternalOnly) {
+      merged = merged.filter((c) => c.isInternal === true);
+    }
     return includeArchived
       ? merged
       : merged.filter((c) => c.status === "active");
@@ -226,7 +235,7 @@ export async function getWebCourseById(id: string): Promise<WebCourse | null> {
   return courses.find((c) => c.id === id) || null;
 }
 
-// ✅ Sheets ከሌሉ በራስ-ሰር የሚፈጥሩ አጋዥ ፋንክሽኖች
+// ✅ Sheet helpers (ሳይቀየሩ ተጠብቀዋል)
 export async function ensureWebCoursesSheet() {
   try {
     const sheet = await getSheet(WEB_COURSES_SHEET);
@@ -242,24 +251,10 @@ export async function ensureWebCoursesSheet() {
     const sheet = await doc.addSheet({
       title: WEB_COURSES_SHEET,
       headerValues: [
-        "Course_ID",
-        "Title_Am",
-        "Title_En",
-        "Description_Am",
-        "Description_En",
-        "Icon",
-        "Duration_Am",
-        "Duration_En",
-        "Level_Am",
-        "Level_En",
-        "Fee",
-        "YouTube_Playlist_ID",
-        "YouTube_Lessons_JSON",
-        "Gradient",
-        "Highlights_Am",
-        "Highlights_En",
-        "Updated_At",
-        "Status",
+        "Course_ID", "Title_Am", "Title_En", "Description_Am", "Description_En",
+        "Icon", "Duration_Am", "Duration_En", "Level_Am", "Level_En", "Fee",
+        "YouTube_Playlist_ID", "YouTube_Lessons_JSON", "Gradient",
+        "Highlights_Am", "Highlights_En", "Updated_At", "Status",
       ],
     });
     invalidateSheetCache();
@@ -275,36 +270,15 @@ export async function ensureEnrollmentsSheet() {
     const sheet = await doc.addSheet({
       title: ENROLLMENTS_SHEET,
       headerValues: [
-        "Enrollment_ID",
-        "Customer_ID",
-        "Student_Name",
-        "Student_Name_Am",
-        "Email",
-        "Phone",
-        "Gender",
-        "National_ID_Or_Code",
-        "Photo_URL",
-        "Course_ID",
-        "Course_Title",
-        "Study_Mode",
-        "Total_Fee",
-        "Installment_1",
-        "Installment_1_Date",
-        "Installment_2",
-        "Installment_2_Date",
-        "Paid_Amount",
-        "Remaining_Balance",
-        "Payment_Status",
-        "Enrollment_Status",
-        "Instructor_ID",
-        "Score",
-        "Grade",
-        "Instructor_Remark",
-        "Certificate_ID",
-        "Certificate_Status",
-        "Certificate_Issued_At",
-        "Enrolled_At",
-        "Updated_At",
+        "Enrollment_ID", "Customer_ID", "Student_Name", "Student_Name_Am",
+        "Email", "Phone", "Gender", "National_ID_Or_Code", "Photo_URL",
+        "Course_ID", "Course_Title", "Batch_ID", "Start_Date", "End_Date",
+        "Study_Mode", "Total_Fee", "Installment_1", "Installment_1_Date",
+        "Installment_2", "Installment_2_Date", "Paid_Amount",
+        "Remaining_Balance", "Payment_Status", "Enrollment_Status",
+        "Instructor_ID", "Score", "Grade", "Assessments_JSON",
+        "Instructor_Remark", "Certificate_ID", "Certificate_Status",
+        "Certificate_Issued_At", "Enrolled_Date", "Enrolled_At", "Updated_At",
       ],
     });
     invalidateSheetCache();
@@ -320,17 +294,9 @@ export async function ensureInstructorsSheet() {
     const sheet = await doc.addSheet({
       title: INSTRUCTORS_SHEET,
       headerValues: [
-        "Instructor_ID",
-        "Full_Name",
-        "Email",
-        "Phone",
-        "Password_Hash",
-        "Specialization",
-        "Assigned_Course_IDs",
-        "Can_Grade",
-        "Status",
-        "Created_At",
-        "Updated_At",
+        "Instructor_ID", "Full_Name", "Email", "Phone", "Password_Hash",
+        "Specialization", "Assigned_Course_IDs", "Assigned_Batch_IDs",
+        "Can_Grade", "Status", "Created_At", "Updated_At",
       ],
     });
     invalidateSheetCache();
