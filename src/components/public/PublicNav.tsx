@@ -6,16 +6,44 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useLanguage } from "./LanguageProvider";
 
+interface ClientUser {
+  fullName: string;
+  email: string;
+  isInstructor?: boolean;
+}
+
+// ✅ Cookie በ client-side ማንበብ
+function getCookie(name: string): string {
+  if (typeof document === "undefined") return "";
+  const match = document.cookie.match(
+    new RegExp("(^| )" + name + "=([^;]+)")
+  );
+  return match ? decodeURIComponent(match[2]) : "";
+}
+
+// ✅ የመጀመሪያ ሁኔታ — cookie ካለ ወዲያውኑ ተጠቃሚ ነው
+function getInitialUser(): ClientUser | null {
+  if (typeof document === "undefined") return null;
+  const authFlag = getCookie("client_auth");
+  const emailCookie = getCookie("client_email");
+  if (authFlag === "true" && emailCookie) {
+    // ✅ Cookie አለ — ወዲያውኑ "ዳሽቦርድ" እናሳይ (ስሙን ግን ከ API እንጠብቅ)
+    return { fullName: "", email: emailCookie, isInstructor: false };
+  }
+  return null;
+}
+
 export default function PublicNav() {
   const pathname = usePathname();
   const router = useRouter();
   const { lang, setLang, t } = useLanguage();
   const [open, setOpen] = useState(false);
-  const [clientUser, setClientUser] = useState<{
-    fullName: string;
-    email: string;
-    isInstructor?: boolean;
-  } | null>(null);
+
+  // ✅ ወሳኝ: cookie ካለ ወዲያውኑ ይታወቃል (flash የለም)
+  const [clientUser, setClientUser] = useState<ClientUser | null>(
+    getInitialUser
+  );
+  const [authChecked, setAuthChecked] = useState(false);
 
   async function refreshClientUser() {
     try {
@@ -23,11 +51,20 @@ export default function PublicNav() {
       const data = await res.json();
       if (data?.authenticated && data?.customer) {
         setClientUser(data.customer);
+        // ✅ localStorage ላይ ምልክት አስቀምጥ
+        try {
+          localStorage.setItem("client_logged_in", "true");
+        } catch {}
       } else {
         setClientUser(null);
+        try {
+          localStorage.removeItem("client_logged_in");
+        } catch {}
       }
     } catch {
-      setClientUser(null);
+      // ✅ Error ከሆነ cookie ላይ ተመስርተን እንቀጥል
+    } finally {
+      setAuthChecked(true);
     }
   }
 
@@ -39,6 +76,10 @@ export default function PublicNav() {
   // ✅ ሎግ ኢን / ሎግ አውት ሲደረግ ወዲያውኑ refresh
   useEffect(() => {
     function handleAuthChange() {
+      // ✅ ወዲያውኑ cookie አንብብ
+      const newUser = getInitialUser();
+      setClientUser(newUser);
+      // ✅ ከ API ደግሞ አረጋግጥ
       refreshClientUser();
     }
     window.addEventListener("client-auth-changed", handleAuthChange);
@@ -53,6 +94,9 @@ export default function PublicNav() {
     await fetch("/api/client/logout", { method: "POST" });
     setClientUser(null);
     setOpen(false);
+    try {
+      localStorage.removeItem("client_logged_in");
+    } catch {}
     window.dispatchEvent(new Event("client-auth-changed"));
     router.push("/");
     router.refresh();
@@ -70,6 +114,7 @@ export default function PublicNav() {
     <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-slate-200 shadow-sm">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex items-center justify-between h-16">
+          {/* Brand Logo */}
           <Link href="/" className="flex items-center gap-2.5 group">
             <div className="w-11 h-11 rounded-xl bg-white border border-slate-200/80 p-1 flex items-center justify-center shadow-sm group-hover:shadow transition overflow-hidden shrink-0">
               <img
@@ -89,6 +134,7 @@ export default function PublicNav() {
             </div>
           </Link>
 
+          {/* Desktop nav */}
           <nav className="hidden lg:flex items-center gap-1">
             {NAV.map((n) => {
               const active =
@@ -112,7 +158,9 @@ export default function PublicNav() {
             })}
           </nav>
 
+          {/* Right actions */}
           <div className="flex items-center gap-2">
+            {/* Language toggle */}
             <div className="flex items-center bg-slate-100 rounded-lg p-1 text-xs font-bold">
               <button
                 type="button"
@@ -138,8 +186,15 @@ export default function PublicNav() {
               </button>
             </div>
 
-            {/* ✅ Auth buttons */}
-            {clientUser ? (
+            {/* ✅ Auth buttons — flash የለም */}
+            {!authChecked && !clientUser ? (
+              // ✅ Skeleton — ገና አልተረጋገጠም
+              <div className="hidden sm:flex items-center gap-2">
+                <div className="w-20 h-9 bg-slate-100 rounded-lg animate-pulse" />
+                <div className="w-24 h-9 bg-slate-100 rounded-lg animate-pulse" />
+              </div>
+            ) : clientUser ? (
+              // ✅ ተጠቃሚ ነው
               <>
                 <Link
                   href="/client/dashboard"
@@ -161,6 +216,7 @@ export default function PublicNav() {
                 </button>
               </>
             ) : (
+              // ✅ ተጠቃሚ አይደለም
               <>
                 <Link
                   href="/client/login"
@@ -188,6 +244,7 @@ export default function PublicNav() {
           </div>
         </div>
 
+        {/* Mobile menu */}
         {open && (
           <div className="lg:hidden pb-4 space-y-1 border-t border-slate-100 pt-2">
             {NAV.map((n) => (
