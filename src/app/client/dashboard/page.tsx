@@ -649,4 +649,137 @@ export default function ClientDashboardPage() {
               {tab === "settings" && (
                 <form
                   onSubmit={handleSaveSettings}
-                  className="bg-white rounded-2xl border border-sky-100 p-6 max-w
+                  className="bg-white rounded-2xl border border-sky-100 p-6 max-w-3xl space-y-5 text-xs"
+                >
+                  <h2 className="font-bold text-blue-950 text-base">
+                    ⚙️ የአካውንት ሴቲንግ
+                  </h2>
+
+                  <div className="flex flex-wrap items-center gap-4 p-4 rounded-2xl bg-sky-50/60 border border-sky-100">
+                    {settingsForm.photoUrl ? (
+                      <img
+                        src={settingsForm.photoUrl}
+                        alt="Profile"
+                        className="w-16 h-16 rounded-full object-cover border-2 border-blue-600"
+                      />
+                    ) : (
+                      <div className="w-16 h-16 rounded-full bg-blue-600 text-white font-extrabold text-xl flex items-center justify-center">
+                        {(settingsForm.fullName || "U")[0]}
+                      </div>
+                    )}
+                    <div className="space-y-1.5">
+                      <label className="font-bold text-slate-900 block">
+                        ፕሮፋይል ፎቶ Upload
+                      </label>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        disabled={uploadingPhoto}
+                        onChange={(e) => handlePhotoUpload(e.target.files?.[0])}
+                        className="block text-xs text-slate-700 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:font-bold file:bg-blue-600 file:text-white hover:file:bg-blue-700"
+                      />
+                      {uploadingPhoto && (
+                        <p className="text-[11px] text-blue-700 font-semibold">
+                          ፎቶ በመጫን ላይ...
+                        </p>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="grid sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="font-semibold block mb-1">ሙሉ ስም</label>
+                      <input
+                        value={settingsForm.fullName}
+                        onChange={(e) =>
+                          setSettingsForm({ ...settingsForm, fullName: e.target.value })
+                        }
+                        className="w-full border border-slate-300 rounded-xl px-3 py-2"
+                      />
+                    </div>
+                    <div>
+                      <label className="font-semibold block mb-1">ስልክ</label>
+                      <input
+                        value={settingsForm.phone}
+                        onChange={(e) =>
+                          setSettingsForm({ ...settingsForm, phone: e.target.value })
+                        }
+                        className="w-full border border-slate-300 rounded-xl px-3 py-2"
+                      />
+                    </div>
+                    <div>
+                      <label className="font-semibold block mb-1">ከተማ</label>
+                      <input
+                        value={settingsForm.city}
+                        onChange={(e) =>
+                          setSettingsForm({ ...settingsForm, city: e.target.value })
+                        }
+                        className="w-full border border-slate-300 rounded-xl px-3 py-2"
+                      />
+                    </div>
+                    <div>
+                      <label className="font-semibold block mb-1">አድራሻ</label>
+                      <input
+                        value={settingsForm.address}
+                        onChange={(e) =>
+                          setSettingsForm({ ...settingsForm, address: e.target.value })
+                        }
+                        className="w-full border border-slate-300 rounded-xl px-3 py-2"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="p-4 rounded-2xl bg-sky-50/50 border border-sky-200 space-y-3">
+                    <p className="font-bold text-blue-950">🏦 የባንክ መረጃ</p>
+                    <div className="grid sm:grid-cols-3 gap-3">
+                      <div>
+                        <label className="font-semibold block mb-1">ባንክ ስም</label>
+                        <input
+                          value={settingsForm.bankName}
+                          onChange={(e) =>
+                            setSettingsForm({ ...settingsForm, bankName: e.target.value })
+                          }
+                          className="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="font-semibold block mb-1">Account Name</label>
+                        <input
+                          value={settingsForm.accountName}
+                          onChange={(e) =>
+                            setSettingsForm({ ...settingsForm, accountName: e.target.value })
+                          }
+                          className="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="font-semibold block mb-1">Account Number</label>
+                        <input
+                          value={settingsForm.accountNumber}
+                          onChange={(e) =>
+                            setSettingsForm({ ...settingsForm, accountNumber: e.target.value })
+                          }
+                          className="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white"
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={savingSettings || uploadingPhoto}
+                    className="px-6 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold"
+                  >
+                    {savingSettings ? "በማስቀመጥ ላይ..." : "💾 ለውጦችን አስቀምጥ"}
+                  </button>
+                </form>
+              )}
+            </>
+          )}
+        </div>
+
+        <PublicFooter />
+      </div>
+    </LanguageProvider>
+  );
+}
