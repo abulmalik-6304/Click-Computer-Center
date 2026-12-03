@@ -4,6 +4,7 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { getSheet } from "@/lib/google-sheets";
 import { normalizeRole } from "@/lib/roles";
+import { notifyDigitalOrder } from "@/lib/notifications"; // ✅ አዲስ
 
 const ORDERS_SHEET = "Digital_Orders_TBL";
 
@@ -54,7 +55,6 @@ export async function GET(req: NextRequest) {
       };
     });
 
-    // Filters
     if (status !== "all") {
       orders = orders.filter((o) => o.status === status);
     }
@@ -73,7 +73,6 @@ export async function GET(req: NextRequest) {
         new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
     );
 
-    // Stats
     const stats = {
       total: orders.length,
       pending: orders.filter((o) => o.status === "pending").length,
@@ -92,6 +91,73 @@ export async function GET(req: NextRequest) {
         stats: { total: 0, pending: 0, approved: 0, rejected: 0, revenue: 0 },
       });
     }
+    return NextResponse.json({ error: e.message }, { status: 500 });
+  }
+}
+
+// ✅ PATCH: Approve/Reject — አውቶማቲክ ማሳወቂያ ይላካል
+export async function PATCH(req: NextRequest) {
+  const session = await getServerSession(authOptions);
+  if (!session) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const role = normalizeRole((session.user as any)?.role);
+  if (role !== "owner" && role !== "manager") {
+    return NextResponse.json({ error: "Admin only" }, { status: 403 });
+  }
+
+  try {
+    const body = await req.json();
+    const orderId = String(body.orderId || body.id || "").trim();
+    const newStatus = String(body.status || "").toLowerCase().trim();
+
+    if (!orderId || !["pending", "approved", "rejected", "paid"].includes(newStatus)) {
+      return NextResponse.json(
+        { error: "orderId and valid status required" },
+        { status: 400 }
+      );
+    }
+
+    const sheet = await getSheet(ORDERS_SHEET);
+    const rows = await sheet.getRows();
+    const row = rows.find(
+      (r) => String(r.get("Order_ID") || "").trim() === orderId
+    );
+    if (!row) {
+      return NextResponse.json({ error: "Order not found" }, { status: 404 });
+    }
+
+    const prevStatus = String(row.get("Status") || "pending").toLowerCase();
+    const buyerEmail = String(row.get("Customer_Email") || "").toLowerCase().trim();
+    const productTitle = String(row.get("Product_Title") || "");
+    const amount = Number(row.get("Price") || 0);
+
+    // ✅ ሁኔታ አስተካክል
+    row.set("Status", newStatus);
+    if (newStatus === "approved") {
+      row.set("Approved_At", new Date().toISOString());
+      row.set(
+        "Approved_By",
+        String(session.user?.email || session.user?.name || "admin")
+      );
+    }
+    if (body.notes !== undefined) row.set("Notes", body.notes);
+    await row.save();
+
+    // ✅ ማሳወቂያ ላክ (ሁኔታው ከተቀየረ)
+    if (buyerEmail && prevStatus !== newStatus) {
+      await notifyDigitalOrder({
+        buyerEmail,
+        orderId,
+        productTitle,
+        status: newStatus as "pending" | "approved" | "rejected" | "paid",
+        amount,
+      });
+    }
+
+    return NextResponse.json({ ok: true, status: newStatus });
+  } catch (e: any) {
     return NextResponse.json({ error: e.message }, { status: 500 });
   }
 }
