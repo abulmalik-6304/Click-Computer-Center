@@ -31,8 +31,7 @@ export async function GET(req: NextRequest) {
     const usersSheet = await getSheet(SHEETS.USERS);
     const userRows = await usersSheet.getRows();
     const userRow = userRows.find(
-      (r) =>
-        String(r.get("User_Email") || "").toLowerCase().trim() === email
+      (r) => String(r.get("User_Email") || "").toLowerCase().trim() === email
     );
 
     if (!userRow) {
@@ -55,7 +54,7 @@ export async function GET(req: NextRequest) {
       accountNumber: String(userObj.Account_Number || ""),
     };
 
-    // 2. Enrollments
+    // 2. Enrollments (የኮርስ ምዝገባዎች)
     const enrSheet = await ensureEnrollmentsSheet();
     const enrRows = await enrSheet.getRows();
     const enrollments = enrRows
@@ -80,20 +79,21 @@ export async function GET(req: NextRequest) {
         enrolledDate: String(o.Enrolled_Date || "").slice(0, 10),
       }));
 
-    // 3. የአሰልጣኝ መሆን ማረጋገጫ
+    // 3. አሰልጣኝነት — አድሚን ፈቃድ ሰጥቶ ("active" ወይም "approved") ብቻ
     let instructor = null;
     let isInstructor = false;
     try {
       const instSheet = await ensureInstructorsSheet();
       const instRows = await instSheet.getRows();
       const instRow = instRows.find(
-        (r) =>
-          String(r.get("Email") || "").toLowerCase().trim() === email
+        (r) => String(r.get("Email") || "").toLowerCase().trim() === email
       );
       if (instRow) {
         const o = instRow.toObject() as any;
-        const status = String(o.Status || "").toLowerCase();
-        if (status === "active" || status === "approved") {
+        const status = String(o.Status || "").toLowerCase().trim();
+        const isApproved = status === "active" || status === "approved";
+
+        if (isApproved) {
           isInstructor = true;
           instructor = {
             instructorId: String(o.Instructor_ID || ""),
@@ -109,8 +109,7 @@ export async function GET(req: NextRequest) {
               .split(",")
               .map((s) => s.trim())
               .filter(Boolean),
-            canGrade:
-              String(o.Can_Grade || "TRUE").toUpperCase() === "TRUE",
+            canGrade: String(o.Can_Grade || "TRUE").toUpperCase() === "TRUE",
             status,
             photoUrl: String(o.Photo_URL || client.photoUrl || ""),
             bankName: String(o.Bank_Name || client.bankName || ""),
@@ -134,9 +133,7 @@ export async function GET(req: NextRequest) {
           .map((r) => r.toObject() as any)
           .filter(
             (o) =>
-              String(o.Customer_Email || o.Email || "")
-                .toLowerCase()
-                .trim() === email
+              String(o.Customer_Email || o.Email || "").toLowerCase().trim() === email
           );
       }
     } catch {}
@@ -148,9 +145,7 @@ export async function GET(req: NextRequest) {
           .map((r) => r.toObject() as any)
           .filter(
             (o) =>
-              String(o.Buyer_Email || o.Email || "")
-                .toLowerCase()
-                .trim() === email
+              String(o.Buyer_Email || o.Email || "").toLowerCase().trim() === email
           );
       }
     } catch {}
