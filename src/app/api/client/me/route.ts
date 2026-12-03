@@ -1,41 +1,68 @@
 // src/app/api/client/me/route.ts
 import { NextRequest, NextResponse } from "next/server";
-import { getSheet, SHEETS } from "@/lib/google-sheets";
+import { getSheet } from "@/lib/google-sheets";
 import { ensureInstructorsSheet } from "@/lib/web-courses";
+import {
+  CLIENT_COOKIE_NAME,
+  verifyClientSession,
+} from "@/lib/client-auth";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(req: NextRequest) {
   try {
-    const cookieEmail = req.cookies.get("client_email")?.value || "";
-    const clientAuth = req.cookies.get("client_auth")?.value || "";
+    // ✅ 1. Session cookie አንብብ (httpOnly ስለሆነ በእጅ ማንበብ አይቻልም — verify ያስፈልጋል)
+    const sessionCookie = req.cookies.get(CLIENT_COOKIE_NAME)?.value || "";
+    const authFlag = req.cookies.get("client_auth")?.value || "";
+    const emailCookie = req.cookies.get("client_email")?.value || "";
 
-    if (!clientAuth || !cookieEmail) {
+    let email = "";
+
+    // ✅ 2. Session cookie ካለ verify አድርግ
+    if (sessionCookie) {
+      const session = verifyClientSession(sessionCookie);
+      if (session?.email) {
+        email = session.email.toLowerCase().trim();
+      }
+    }
+
+    // ✅ 3. Fallback — email cookie
+    if (!email && authFlag === "true" && emailCookie) {
+      email = emailCookie.toLowerCase().trim();
+    }
+
+    if (!email) {
       return NextResponse.json({ authenticated: false });
     }
 
-    const email = cookieEmail.toLowerCase().trim();
+    // ✅ 4. Web_Customers_TBL ውስጥ ፈልግ
+    let customer: any = null;
+    try {
+      const webSheet = await getSheet("Web_Customers_TBL");
+      const webRows = await webSheet.getRows();
+      const webRow = webRows.find(
+        (r) => String(r.get("Email") || "").trim().toLowerCase() === email
+      );
+      if (webRow) {
+        const o = webRow.toObject() as any;
+        customer = {
+          customerId: String(o.Customer_ID || ""),
+          fullName: String(o.Full_Name || o.FullName || ""),
+          email: String(o.Email || email),
+          phone: String(o.Phone || ""),
+          city: String(o.City || ""),
+          image: String(o.Profile_Picture || o.Photo_URL || ""),
+        };
+      }
+    } catch {
+      /* skip */
+    }
 
-    // 1. የደንበኛ መረጃ
-    const usersSheet = await getSheet(SHEETS.USERS);
-    const userRows = await usersSheet.getRows();
-    const userRow = userRows.find(
-      (r) => String(r.get("User_Email") || "").toLowerCase().trim() === email
-    );
-
-    if (!userRow) {
+    if (!customer) {
       return NextResponse.json({ authenticated: false });
     }
 
-    const userObj = userRow.toObject() as any;
-    const customer = {
-      fullName: String(userObj.User_Name || userObj.Full_Name || ""),
-      email: String(userObj.User_Email || email),
-      phone: String(userObj.Phone || userObj.User_Phone || ""),
-      image: String(userObj.Profile_Picture || userObj.Photo_URL || ""),
-    };
-
-    // ✅ አሰልጣኝ መሆን ማረጋገጫ
+    // ✅ 5. አሰልጣኝ መሆን ማረጋገጫ
     let isInstructor = false;
     try {
       const instSheet = await ensureInstructorsSheet();
