@@ -8,7 +8,6 @@ import {
 
 export const dynamic = "force-dynamic";
 
-// ✅ Cookie session ከደንበኛ ማንነት
 function resolveClientEmail(req: NextRequest): string {
   const cookieEmail = req.cookies.get("client_email")?.value || "";
   const clientAuth = req.cookies.get("client_auth")?.value || "";
@@ -16,7 +15,6 @@ function resolveClientEmail(req: NextRequest): string {
   return "";
 }
 
-// ✅ GET — የደንበኛ ዳሽቦርድ ሙሉ ዳታ
 export async function GET(req: NextRequest) {
   try {
     const email = resolveClientEmail(req);
@@ -27,13 +25,12 @@ export async function GET(req: NextRequest) {
       );
     }
 
-    // 1. የደንበኛ መረጃ ከ USERS sheet
+    // 1. User profile
     const usersSheet = await getSheet(SHEETS.USERS);
     const userRows = await usersSheet.getRows();
     const userRow = userRows.find(
       (r) => String(r.get("User_Email") || "").toLowerCase().trim() === email
     );
-
     if (!userRow) {
       return NextResponse.json(
         { error: "User not found", authenticated: false },
@@ -54,7 +51,7 @@ export async function GET(req: NextRequest) {
       accountNumber: String(userObj.Account_Number || ""),
     };
 
-    // 2. Enrollments (የኮርስ ምዝገባዎች)
+    // 2. Enrollments
     const enrSheet = await ensureEnrollmentsSheet();
     const enrRows = await enrSheet.getRows();
     const enrollments = enrRows
@@ -79,7 +76,7 @@ export async function GET(req: NextRequest) {
         enrolledDate: String(o.Enrolled_Date || "").slice(0, 10),
       }));
 
-    // 3. አሰልጣኝነት — አድሚን ፈቃድ ሰጥቶ ("active" ወይም "approved") ብቻ
+    // 3. ✅ አሰልጣኝነት — አድሚን ፈቃድ ሰጥቶ ብቻ
     let instructor = null;
     let isInstructor = false;
     try {
@@ -91,6 +88,7 @@ export async function GET(req: NextRequest) {
       if (instRow) {
         const o = instRow.toObject() as any;
         const status = String(o.Status || "").toLowerCase().trim();
+        // ✅ አድሚን "active" ወይም "approved" ሲል ብቻ
         const isApproved = status === "active" || status === "approved";
 
         if (isApproved) {
@@ -105,11 +103,8 @@ export async function GET(req: NextRequest) {
               .split(",")
               .map((s) => s.trim())
               .filter(Boolean),
-            assignedBatchIds: String(o.Assigned_Batch_IDs || "")
-              .split(",")
-              .map((s) => s.trim())
-              .filter(Boolean),
-            canGrade: String(o.Can_Grade || "TRUE").toUpperCase() === "TRUE",
+            canGrade:
+              String(o.Can_Grade || "TRUE").toUpperCase() === "TRUE",
             status,
             photoUrl: String(o.Photo_URL || client.photoUrl || ""),
             bankName: String(o.Bank_Name || client.bankName || ""),
@@ -117,12 +112,13 @@ export async function GET(req: NextRequest) {
             accountNumber: String(o.Account_Number || client.accountNumber || ""),
           };
         }
+        // ✅ ካልተጸደቀ instructor null ነው → ዳሽቦርዱ ላይ አይታይም
       }
     } catch {
       /* skip */
     }
 
-    // 4. የፊዚካል እና ዲጂታል ኦርደሮች (ካሉ)
+    // 4. Orders
     let orders: any[] = [];
     let digitalOrders: any[] = [];
     try {
@@ -133,7 +129,9 @@ export async function GET(req: NextRequest) {
           .map((r) => r.toObject() as any)
           .filter(
             (o) =>
-              String(o.Customer_Email || o.Email || "").toLowerCase().trim() === email
+              String(o.Customer_Email || o.Email || "")
+                .toLowerCase()
+                .trim() === email
           );
       }
     } catch {}
@@ -145,7 +143,9 @@ export async function GET(req: NextRequest) {
           .map((r) => r.toObject() as any)
           .filter(
             (o) =>
-              String(o.Buyer_Email || o.Email || "").toLowerCase().trim() === email
+              String(o.Customer_Email || o.Email || "")
+                .toLowerCase()
+                .trim() === email
           );
       }
     } catch {}
@@ -165,7 +165,6 @@ export async function GET(req: NextRequest) {
   }
 }
 
-// ✅ PUT — ፕሮፋይል አስተካክል
 export async function PUT(req: NextRequest) {
   try {
     const email = resolveClientEmail(req);
