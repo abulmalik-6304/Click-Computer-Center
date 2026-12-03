@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useLanguage } from "./LanguageProvider";
+import NotificationBell from "./NotificationBell";
 
 export default function PublicNav() {
   const pathname = usePathname();
@@ -14,6 +15,7 @@ export default function PublicNav() {
   const [clientUser, setClientUser] = useState<{
     fullName: string;
     email: string;
+    isInstructor?: boolean;
   } | null>(null);
 
   useEffect(() => {
@@ -23,7 +25,11 @@ export default function PublicNav() {
       .then((data) => {
         if (!active) return;
         if (data?.authenticated && data?.customer) {
-          setClientUser(data.customer);
+          setClientUser({
+            fullName: data.customer.fullName || "",
+            email: data.customer.email || "",
+            isInstructor: Boolean(data.customer.isInstructor),
+          });
         } else {
           setClientUser(null);
         }
@@ -59,11 +65,7 @@ export default function PublicNav() {
           {/* Brand Logo */}
           <Link href="/" className="flex items-center gap-2.5 group">
             <div className="w-11 h-11 rounded-xl bg-white border border-slate-200/80 p-1 flex items-center justify-center shadow-sm group-hover:shadow transition overflow-hidden shrink-0">
-              <img
-                src="/logo.png"
-                alt="Click Computer Center"
-                className="w-full h-full object-contain"
-              />
+              <img src="/logo.png" alt="Click Computer Center" className="w-full h-full object-contain" />
             </div>
             <div className="leading-tight">
               <p className="font-extrabold text-base tracking-tight">
@@ -81,9 +83,7 @@ export default function PublicNav() {
             {NAV.map((n) => {
               const active =
                 pathname === n.href ||
-                (n.href !== "/" &&
-                  n.href !== "/store" &&
-                  pathname?.startsWith(n.href + "/"));
+                (n.href !== "/" && n.href !== "/store" && pathname?.startsWith(n.href + "/"));
               return (
                 <Link
                   key={n.href}
@@ -108,9 +108,7 @@ export default function PublicNav() {
                 type="button"
                 onClick={() => setLang("am")}
                 className={`px-2.5 py-1 rounded-md transition ${
-                  lang === "am"
-                    ? "bg-sky-600 text-white shadow-sm"
-                    : "text-slate-600 hover:text-slate-900"
+                  lang === "am" ? "bg-sky-600 text-white shadow-sm" : "text-slate-600 hover:text-slate-900"
                 }`}
               >
                 አማ
@@ -119,14 +117,15 @@ export default function PublicNav() {
                 type="button"
                 onClick={() => setLang("en")}
                 className={`px-2.5 py-1 rounded-md transition ${
-                  lang === "en"
-                    ? "bg-sky-600 text-white shadow-sm"
-                    : "text-slate-600 hover:text-slate-900"
+                  lang === "en" ? "bg-sky-600 text-white shadow-sm" : "text-slate-600 hover:text-slate-900"
                 }`}
               >
                 EN
               </button>
             </div>
+
+            {/* ✅ Notification Bell (የገባ ተጠቃሚ ብቻ) */}
+            {clientUser && <NotificationBell />}
 
             {/* Client Auth */}
             {clientUser ? (
@@ -136,6 +135,11 @@ export default function PublicNav() {
                   className="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-2 text-sm font-semibold text-sky-700 bg-sky-50 hover:bg-sky-100 rounded-lg transition"
                 >
                   👤 {lang === "am" ? "ዳሽቦርድ" : "Dashboard"}
+                  {clientUser.isInstructor && (
+                    <span className="ml-1 px-1.5 py-0.5 rounded-md bg-orange-100 text-orange-700 text-[10px] font-bold">
+                      👨‍🏫
+                    </span>
+                  )}
                 </Link>
                 <button
                   type="button"
