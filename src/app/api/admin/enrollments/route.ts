@@ -9,6 +9,7 @@ import {
   ensureInstructorsSheet,
 } from "@/lib/web-courses";
 import { invalidateSheetCache } from "@/lib/google-sheets";
+import { notifyEnrollment, notifyCourseMessage } from "@/lib/notifications"; // ✅ አዲስ
 
 export const dynamic = "force-dynamic";
 
@@ -62,20 +63,21 @@ async function resolveAccess(session: any) {
         .split(",")
         .map((s) => s.trim())
         .filter(Boolean),
-      canGrade: String(inst.get("Can_Grade") || "TRUE").toUpperCase() === "TRUE",
+      canGrade:
+        String(inst.get("Can_Grade") || "TRUE").toUpperCase() === "TRUE",
     },
   };
 }
 
+// ✅ GET (እንደቀድሞው)
 export async function GET() {
   const session = await getServerSession(authOptions);
   if (!session)
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const access = await resolveAccess(session);
-  if (!access.allowed) {
+  if (!access.allowed)
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
 
   try {
     const sheet = await ensureEnrollmentsSheet();
@@ -133,34 +135,31 @@ export async function GET() {
 
     return NextResponse.json({
       enrollments,
-      access: {
-        isAdmin: access.isAdmin,
-        instructor: access.instructor,
-      },
+      access: { isAdmin: access.isAdmin, instructor: access.instructor },
     });
   } catch (e: any) {
     return NextResponse.json({ error: e.message }, { status: 500 });
   }
 }
 
+// ✅ PUT (አውቶማቲክ ማሳወቂያ ተጨምሯል)
 export async function PUT(req: NextRequest) {
   const session = await getServerSession(authOptions);
   if (!session)
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const access = await resolveAccess(session);
-  if (!access.allowed) {
+  if (!access.allowed)
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
 
   try {
     const body = await req.json();
 
     // 1. Batch cohort start date + SMS notification
     if (body.action === "start_batch_cohort") {
-      if (!access.isAdmin) {
+      if (!access.isAdmin)
         return NextResponse.json({ error: "Admin only" }, { status: 403 });
-      }
+
       const courseId = String(body.courseId || "").trim();
       const startDate = String(body.startDate || "").trim();
       const endDate = String(body.endDate || "").trim();
@@ -184,11 +183,7 @@ export async function PUT(req: NextRequest) {
         .toUpperCase()}`;
 
       let updatedCount = 0;
-      const notifiedStudents: Array<{
-        enrollmentId: string;
-        name: string;
-        phone: string;
-      }> = [];
+      const notified: Array<{ enrollmentId: string; name: string; email: string }> = [];
 
       for (const row of rows) {
         const o = row.toObject() as any;
@@ -209,35 +204,47 @@ export async function PUT(req: NextRequest) {
         await row.save();
 
         updatedCount += 1;
-        notifiedStudents.push({
+        notified.push({
           enrollmentId: String(o.Enrollment_ID || ""),
           name: String(o.Student_Name || ""),
-          phone: String(o.Phone || ""),
+          email: String(o.Email || "").toLowerCase().trim(),
         });
       }
 
       invalidateSheetCache(ENROLLMENTS_SHEET);
+
+      // ✅ ለሁሉም ተማሪዎች ማሳወቂያ ላክ
+      const courseTitle = rows
+        .map((r) => r.toObject() as any)
+        .find((o) => String(o.Course_ID || "").trim() === courseId)?.Course_Title || "";
+
+      for (const n of notified) {
+        if (!n.email) continue;
+        await notifyCourseMessage({
+          studentEmail: n.email,
+          courseTitle: courseTitle || courseId,
+          message: smsNote || `ስልጠናው የሚጀምርበት ቀን ${startDate} ነው። (ባች: ${batchId})`,
+        });
+      }
+
       return NextResponse.json({
         ok: true,
         batchId,
         startDate,
         updatedCount,
-        notifiedStudents,
+        notifiedStudents: notified,
       });
     }
 
     // 2. Block / Unblock an entire Batch
     if (body.action === "block_batch" || body.action === "unblock_batch") {
-      if (!access.isAdmin) {
+      if (!access.isAdmin)
         return NextResponse.json({ error: "Admin only" }, { status: 403 });
-      }
+
       const batchId = String(body.batchId || "").trim();
-      if (!batchId) {
-        return NextResponse.json(
-          { error: "batchId is required" },
-          { status: 400 }
-        );
-      }
+      if (!batchId)
+        return NextResponse.json({ error: "batchId required" }, { status: 400 });
+
       const sheet = await ensureEnrollmentsSheet();
       const rows = await sheet.getRows();
       const now = new Date().toISOString();
@@ -260,12 +267,9 @@ export async function PUT(req: NextRequest) {
     }
 
     // 3. Individual enrollment update
-    const enrollmentId = String(body.enrollmentId || "").trim();
+    const enrollmentId = String(body.enrollmentId || body.id || "").trim();
     if (!enrollmentId) {
-      return NextResponse.json(
-        { error: "Enrollment ID required" },
-        { status: 400 }
-      );
+      return NextResponse.json({ error: "Enrollment ID required" }, { status: 400 });
     }
 
     const sheet = await ensureEnrollmentsSheet();
@@ -274,11 +278,12 @@ export async function PUT(req: NextRequest) {
       (r) => String(r.get("Enrollment_ID")) === enrollmentId
     );
     if (!row) {
-      return NextResponse.json(
-        { error: "Enrollment not found" },
-        { status: 404 }
-      );
+      return NextResponse.json({ error: "Enrollment not found" }, { status: 404 });
     }
+
+    const prevStatus = String(row.get("Enrollment_Status") || "pending").toLowerCase();
+    const studentEmail = String(row.get("Email") || "").toLowerCase().trim();
+    const courseTitle = String(row.get("Course_Title") || "");
 
     // አሰልጣኝ ከሆነ የውጤት ፍቃድ እና የኮርስ/ባች ባለቤትነት ይፈተሻል
     if (!access.isAdmin) {
@@ -302,6 +307,7 @@ export async function PUT(req: NextRequest) {
           { status: 403 }
         );
       }
+
       if (body.score !== undefined) {
         const numScore = Number(body.score);
         row.set("Score", String(body.score));
@@ -323,28 +329,22 @@ export async function PUT(req: NextRequest) {
       return NextResponse.json({ ok: true });
     }
 
-    // 👑 አድሚን ሙሉ መብት አለው
+    // 👑 አድሚን ሙሉ መብት
     if (body.studentName !== undefined) row.set("Student_Name", body.studentName);
-    if (body.studentNameAm !== undefined)
-      row.set("Student_Name_Am", body.studentNameAm);
+    if (body.studentNameAm !== undefined) row.set("Student_Name_Am", body.studentNameAm);
     if (body.email !== undefined) row.set("Email", body.email);
     if (body.phone !== undefined) row.set("Phone", body.phone);
     if (body.gender !== undefined) row.set("Gender", body.gender);
-    if (body.nationalIdOrCode !== undefined)
-      row.set("National_ID_Or_Code", body.nationalIdOrCode);
+    if (body.nationalIdOrCode !== undefined) row.set("National_ID_Or_Code", body.nationalIdOrCode);
     if (body.photoUrl !== undefined) row.set("Photo_URL", body.photoUrl);
     if (body.batchId !== undefined) row.set("Batch_ID", body.batchId);
     if (body.startDate !== undefined) row.set("Start_Date", body.startDate);
     if (body.endDate !== undefined) row.set("End_Date", body.endDate);
-    if (body.enrolledDate !== undefined)
-      row.set("Enrolled_Date", body.enrolledDate);
+    if (body.enrolledDate !== undefined) row.set("Enrolled_Date", body.enrolledDate);
     if (body.studyMode !== undefined) row.set("Study_Mode", body.studyMode);
-    if (body.enrollmentStatus !== undefined)
-      row.set("Enrollment_Status", body.enrollmentStatus);
-    if (body.instructorId !== undefined)
-      row.set("Instructor_ID", body.instructorId);
+    if (body.instructorId !== undefined) row.set("Instructor_ID", body.instructorId);
 
-    // 💳 የክፍያ እና የሁለት ጊዜ ክፍያ (Installments) ስሌት
+    // 💳 ክፍያ ስሌት
     const totalFee =
       body.totalFee !== undefined
         ? Number(body.totalFee)
@@ -361,44 +361,24 @@ export async function PUT(req: NextRequest) {
     const paidAmount = inst1 + inst2;
     const remainingBalance = Math.max(0, totalFee - paidAmount);
     const paymentStatus =
-      paidAmount <= 0
-        ? "unpaid"
-        : remainingBalance === 0
-        ? "paid"
-        : "partial";
+      paidAmount <= 0 ? "unpaid" : remainingBalance === 0 ? "paid" : "partial";
 
     row.set("Total_Fee", totalFee);
     row.set("Installment_1", inst1);
-    if (body.installment1Date !== undefined) {
-      row.set("Installment_1_Date", body.installment1Date);
-    } else if (inst1 > 0 && !row.get("Installment_1_Date")) {
+    if (body.installment1Date !== undefined) row.set("Installment_1_Date", body.installment1Date);
+    else if (inst1 > 0 && !row.get("Installment_1_Date"))
       row.set("Installment_1_Date", new Date().toISOString().slice(0, 10));
-    }
 
     row.set("Installment_2", inst2);
-    if (body.installment2Date !== undefined) {
-      row.set("Installment_2_Date", body.installment2Date);
-    } else if (inst2 > 0 && !row.get("Installment_2_Date")) {
+    if (body.installment2Date !== undefined) row.set("Installment_2_Date", body.installment2Date);
+    else if (inst2 > 0 && !row.get("Installment_2_Date"))
       row.set("Installment_2_Date", new Date().toISOString().slice(0, 10));
-    }
 
     row.set("Paid_Amount", paidAmount);
     row.set("Remaining_Balance", remainingBalance);
     row.set("Payment_Status", paymentStatus);
 
-    if (
-      paidAmount > 0 &&
-      String(row.get("Enrollment_Status") || "pending") === "pending" &&
-      body.enrollmentStatus === undefined
-    ) {
-      row.set("Enrollment_Status", "approved");
-    }
-
-    if (body.assessmentsJson !== undefined) {
-      row.set("Assessments_JSON", String(body.assessmentsJson));
-    }
-
-    // 📝 ውጤት (Score & Grade)
+    // 📝 ውጤት
     if (body.score !== undefined) {
       const sStr = String(body.score).trim();
       row.set("Score", sStr);
@@ -416,7 +396,7 @@ export async function PUT(req: NextRequest) {
       row.set("Instructor_Remark", body.instructorRemark);
     }
 
-    // 🏆 ሰርትፊኬት ማጽደቅና መስጠት
+    // 🏆 ሰርትፊኬት
     if (body.certificateStatus !== undefined) {
       row.set("Certificate_Status", body.certificateStatus);
       if (body.certificateStatus === "issued") {
@@ -430,6 +410,55 @@ export async function PUT(req: NextRequest) {
       }
     }
 
+    // ✅ የምዝገባ ሁኔታ (አውቶማቲክ ማሳወቂያ)
+    let newStatus = prevStatus;
+    if (body.enrollmentStatus !== undefined) {
+      newStatus = String(body.enrollmentStatus).toLowerCase();
+      row.set("Enrollment_Status", body.enrollmentStatus);
+
+      // ሁኔታ ወደ approved ከተቀየረ → ማሳወቂያ
+      if (
+        studentEmail &&
+        prevStatus !== newStatus &&
+        (newStatus === "approved" || newStatus === "enrolled" || newStatus === "active")
+      ) {
+        await notifyEnrollment({
+          studentEmail,
+          courseTitle: courseTitle || "ኮርስ",
+          enrollmentId,
+          status: "approved",
+        });
+      } else if (
+        studentEmail &&
+        prevStatus !== newStatus &&
+        newStatus === "pending"
+      ) {
+        await notifyEnrollment({
+          studentEmail,
+          courseTitle: courseTitle || "ኮርስ",
+          enrollmentId,
+          status: "pending",
+        });
+      }
+    } else if (
+      paidAmount > 0 &&
+      prevStatus === "pending"
+    ) {
+      row.set("Enrollment_Status", "approved");
+      if (studentEmail) {
+        await notifyEnrollment({
+          studentEmail,
+          courseTitle: courseTitle || "ኮርስ",
+          enrollmentId,
+          status: "approved",
+        });
+      }
+    }
+
+    if (body.assessmentsJson !== undefined) {
+      row.set("Assessments_JSON", String(body.assessmentsJson));
+    }
+
     row.set("Updated_At", new Date().toISOString());
     await row.save();
     invalidateSheetCache(ENROLLMENTS_SHEET);
@@ -440,25 +469,24 @@ export async function PUT(req: NextRequest) {
   }
 }
 
+// ✅ DELETE (እንደቀድሞው)
 export async function DELETE(req: NextRequest) {
   const session = await getServerSession(authOptions);
   if (!session)
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const access = await resolveAccess(session);
-  if (!access.allowed || !access.isAdmin) {
+  if (!access.allowed || !access.isAdmin)
     return NextResponse.json({ error: "Admin only" }, { status: 403 });
-  }
 
   try {
     const enrollmentId = String(
-      req.nextUrl.searchParams.get("enrollmentId") || ""
+      req.nextUrl.searchParams.get("enrollmentId") ||
+        req.nextUrl.searchParams.get("id") ||
+        ""
     ).trim();
     if (!enrollmentId) {
-      return NextResponse.json(
-        { error: "Enrollment ID required" },
-        { status: 400 }
-      );
+      return NextResponse.json({ error: "Enrollment ID required" }, { status: 400 });
     }
 
     const sheet = await ensureEnrollmentsSheet();
@@ -467,15 +495,12 @@ export async function DELETE(req: NextRequest) {
       (r) => String(r.get("Enrollment_ID") || "").trim() === enrollmentId
     );
     if (!row) {
-      return NextResponse.json(
-        { error: "Enrollment not found" },
-        { status: 404 }
-      );
+      return NextResponse.json({ error: "Enrollment not found" }, { status: 404 });
     }
 
     await row.delete();
     invalidateSheetCache(ENROLLMENTS_SHEET);
-    return NextResponse.json({ ok: true, deletedId: enrollmentId });
+    return NextResponse.json({ ok: true });
   } catch (e: any) {
     return NextResponse.json({ error: e.message }, { status: 500 });
   }
