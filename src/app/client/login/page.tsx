@@ -30,7 +30,8 @@ function ClientLoginForm() {
         body: JSON.stringify({ email, password }),
       });
       const data = await res.json();
-      if (!res.ok) {
+
+      if (!res.ok || data.ok === false) {
         setError(
           data.error ||
             (isAm
@@ -40,7 +41,9 @@ function ClientLoginForm() {
         setLoading(false);
         return;
       }
-      router.push("/client/dashboard");
+
+      // ✅ ከሳይን ኢን በኋላ ወደ ሆምፔጅ ይወስዳል
+      router.push("/");
       router.refresh();
     } catch {
       setError(
@@ -64,8 +67,8 @@ function ClientLoginForm() {
           </h1>
           <p className="text-sm text-slate-500 mt-1">
             {isAm
-              ? "በኢሜይልዎ እና በይለፍ ቃልዎ ወደ ደንበኛ ዳሽቦርድዎ ይግቡ"
-              : "Sign in with your email and password to access your dashboard"}
+              ? "Click Computer Center አካውንትዎን ይክፈቱ"
+              : "Sign in to your Click Computer Center account"}
           </p>
         </div>
 
