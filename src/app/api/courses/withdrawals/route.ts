@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import {
+  ensureEnrollmentsSheet,
   ensureInstructorsSheet,
   ensureWithdrawalsSheet,
   INSTRUCTORS_SHEET,
@@ -17,7 +18,8 @@ async function resolveInstructor(email: string) {
   const sheet = await ensureInstructorsSheet();
   const rows = await sheet.getRows();
   const row = rows.find(
-    (r) => String(r.get("Email") || "").toLowerCase().trim() ===
+    (r) =>
+      String(r.get("Email") || "").toLowerCase().trim() ===
       email.toLowerCase().trim()
   );
   if (!row) return null;
@@ -61,9 +63,7 @@ export async function POST(req: NextRequest) {
 
     const balanceEarned = Number(instObj.Balance_Earned || 0);
     const balanceWithdrawn = Number(instObj.Balance_Withdrawn || 0);
-    const pendingAmount = Number(
-      instObj.Pending_Withdrawal_Amount || 0
-    );
+    const pendingAmount = Number(instObj.Pending_Withdrawal_Amount || 0);
     const available = balanceEarned - balanceWithdrawn - pendingAmount;
 
     const settings = await getCourseSettings();
@@ -81,6 +81,39 @@ export async function POST(req: NextRequest) {
     if (amount > available) {
       return NextResponse.json(
         { error: `በቂ ቀሪ ሂሳብ የለም። ያለዎት: ${available} ETB` },
+        { status: 400 }
+      );
+    }
+
+    // ✅ ወሳኝ ማስተካከያ: ያላጠናቀቁ ተማሪዎች ካሉ ሙሉ ባላንስ ማውጣት አይቻልም
+    const enrSheet = await ensureEnrollmentsSheet();
+    const enrRows = await enrSheet.getRows();
+    const instructorId = String(instObj.Instructor_ID || "");
+
+    // ✅ ያልተጠናቀቁ ተማሪዎች (ክፍያ የከፈሉ ግን ያላጠናቀቁ)
+    const incompleteStudents = enrRows
+      .map((r) => r.toObject() as any)
+      .filter((e) => {
+        const eInstId =
+          String(e.Selected_Instructor_ID || "").trim() ||
+          String(e.Instructor_ID || "").trim();
+        if (eInstId !== instructorId) return false;
+
+        // ✅ የተከፈለ ክፍያ ያለው
+        const paid = Number(e.Paid_Amount || 0);
+        if (paid <= 0) return false;
+
+        // ✅ ያልተጠናቀቀ (completed/approved ካልሆነ)
+        const status = String(e.Enrollment_Status || "").toLowerCase();
+        return !["completed", "approved", "enrolled", "active"].includes(status);
+      });
+
+    // ✅ ያላጠናቀቁ ተማሪዎች ካሉ ሙሉ መጠን መውሰድ አይቻልም
+    if (incompleteStudents.length > 0 && amount >= available) {
+      return NextResponse.json(
+        {
+          error: `ያላጠናቀቁ ${incompleteStudents.length} ተማሪዎች አሉ። ሙሉ ባላንስ ማውጣት አይቻልም። እባክዎ ተማሪዎቹ እንዲጨርሱ ያድርጉ ወይም ከፊል ያውጡ።`,
+        },
         { status: 400 }
       );
     }
@@ -108,10 +141,7 @@ export async function POST(req: NextRequest) {
     });
 
     // ✅ 4. Balance_Earned ቀንስ → Pending_Withdrawal_Amount ጨምር
-    instRow.set(
-      "Pending_Withdrawal_Amount",
-      String(pendingAmount + amount)
-    );
+    instRow.set("Pending_Withdrawal_Amount", String(pendingAmount + amount));
     instRow.set("Withdrawal_Status", "pending");
     instRow.set("Updated_At", now);
     await instRow.save();
@@ -163,9 +193,7 @@ export async function GET(req: NextRequest) {
     const wRows = await wSheet.getRows();
     const data = wRows
       .map((r) => r.toObject() as any)
-      .filter(
-        (o) => String(o.Instructor_ID || "") === instructorId
-      )
+      .filter((o) => String(o.Instructor_ID || "") === instructorId)
       .map((o) => ({
         withdrawalId: String(o.Withdrawal_ID || ""),
         amount: Number(o.Amount || 0),
