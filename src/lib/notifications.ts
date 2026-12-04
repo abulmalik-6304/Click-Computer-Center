@@ -14,7 +14,8 @@ export type NotificationType =
   | "digital_order" // ዲጂታል ፕሮዳክት ክፍያ
   | "course"        // ኮርስ ማሳሰቢያ
   | "certificate"   // ሰርትፊኬት
-  | "instructor";   // አሰልጣኝነት ማጽደቅ
+  | "instructor"    // አሰልጣኝነት ማጽደቅ
+  | "withdrawal";   // የገቢ ማውጣት ጥያቄ
 
 export type TargetRole = "client" | "instructor" | "admin" | "all";
 
@@ -287,5 +288,44 @@ export async function notifyCourseMessage(params: {
     messageEn: params.message,
     link: "/client/dashboard?tab=messages",
     targetRole: "client",
+  });
+}
+
+// ✅ የአሰልጣኝ ገቢ ማውጣት ማሳወቂያ
+export async function notifyWithdrawalRequest(params: {
+  instructorEmail: string;
+  amount: number;
+  status: "pending" | "approved" | "rejected";
+}) {
+  const map = {
+    pending: {
+      title: "💸 የገቢ ማውጣት ጥያቄ ተቀብለናል",
+      titleEn: "💸 Withdrawal request received",
+      message: `የ ${params.amount.toLocaleString()} ETB ማውጣት ጥያቄዎ ተቀብለናል። በቅርቡ ይከፈላል።`,
+      messageEn: `Your withdrawal request of ${params.amount.toLocaleString()} ETB has been received. It will be processed soon.`,
+    },
+    approved: {
+      title: "✅ የገቢ ማውጣት ጸድቋል",
+      titleEn: "✅ Withdrawal approved",
+      message: `የ ${params.amount.toLocaleString()} ETB ማውጣት ጥያቄዎ ጸድቋል! ገንዘቡ ወደ አካውንትዎ ተልኳል።`,
+      messageEn: `Your withdrawal request of ${params.amount.toLocaleString()} ETB has been approved! The funds have been sent to your account.`,
+    },
+    rejected: {
+      title: "❌ የገቢ ማውጣት ተመልሷል",
+      titleEn: "❌ Withdrawal rejected",
+      message: `የ ${params.amount.toLocaleString()} ETB ማውጣት ጥያቄዎ አልጸደቀም። እባክዎ ድጋፍን ያግኙ።`,
+      messageEn: `Your withdrawal request of ${params.amount.toLocaleString()} ETB was not approved. Please contact support.`,
+    },
+  };
+  const m = map[params.status];
+  return createNotification({
+    recipientEmail: params.instructorEmail,
+    type: "withdrawal",
+    title: m.title,
+    titleEn: m.titleEn,
+    message: m.message,
+    messageEn: m.messageEn,
+    link: "/client/dashboard?tab=instructor",
+    targetRole: "instructor",
   });
 }
