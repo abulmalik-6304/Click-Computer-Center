@@ -5,10 +5,15 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useLanguage } from "@/components/public/LanguageProvider";
+import StudentClassroomWorkspace from "@/components/courses/StudentClassroomWorkspace";
+import InstructorTeachingWorkspace from "@/components/courses/InstructorTeachingWorkspace";
+import InstructorEarnings from "@/components/courses/InstructorEarnings";
 
 type TabKey =
+  | "overview"
   | "orders"
   | "courses"
+  | "classroom"
   | "instructor"
   | "notifications"
   | "settings";
@@ -22,22 +27,30 @@ function isValidPhoneClient(phone: string): boolean {
 
 export default function ClientDashboardClient({
   customer,
-  orders,
-  courses,
   enrollments,
+  orders,
+  instructor,
+  isInstructor,
+  notifications: initialNotifications,
 }: {
   customer: any;
-  orders: any[];
-  courses: any[];
   enrollments: any[];
+  orders: any[];
+  instructor: any;
+  isInstructor: boolean;
+  notifications: any[];
 }) {
   const router = useRouter();
   const { lang } = useLanguage();
   const isAm = lang === "am";
 
-  const [activeTab, setActiveTab] = useState<TabKey>("orders");
+  const [activeTab, setActiveTab] = useState<TabKey>("overview");
+  const [selectedEnrollmentId, setSelectedEnrollmentId] = useState(
+    enrollments[0]?.enrollmentId || ""
+  );
+  const [notifications, setNotifications] = useState(initialNotifications);
 
-  // Settings / Profile state (Locked by default until "Edit Profile" is clicked)
+  // Settings
   const [isEditing, setIsEditing] = useState(false);
   const [fullName, setFullName] = useState(customer.fullName || "");
   const [phone, setPhone] = useState(customer.phone || "");
@@ -45,12 +58,12 @@ export default function ClientDashboardClient({
   const [address, setAddress] = useState(customer.address || "");
   const [avatarUrl, setAvatarUrl] = useState(customer.avatarUrl || "");
   const [about, setAbout] = useState(customer.about || "");
-  const [bankName, setBankName] = useState(customer.bankName || "");
+  const [bankName, setBankName] = useState(instructor?.bankName || customer.bankName || "");
   const [accountName, setAccountName] = useState(
-    customer.accountName || customer.fullName || ""
+    instructor?.accountName || customer.accountName || customer.fullName || ""
   );
   const [accountNumber, setAccountNumber] = useState(
-    customer.accountNumber || ""
+    instructor?.accountNumber || customer.accountNumber || ""
   );
 
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
@@ -58,233 +71,78 @@ export default function ClientDashboardClient({
   const [message, setMessage] = useState("");
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  // Instructor Application & Revenue Portal state
-  const [instructorProfile, setInstructorProfile] = useState<any>(null);
-  const [instructorStudents, setInstructorStudents] = useState<any[]>([]);
-  const [applyForm, setApplyForm] = useState({
-    fullName: customer.fullName || "",
-    phone: customer.phone || "",
-    specialization: "",
-    revenueShareMode: "independent_50_50" as "internal" | "independent_50_50",
-    assignedCourseIds: [] as string[],
-  });
-  const [submittingInstructor, setSubmittingInstructor] = useState(false);
+  const isApprovedInstructor = isInstructor && instructor;
+  const is5050Instructor = instructor?.revenueShareMode === "independent_50_50";
+  const earnedBirr = Number(instructor?.balanceEarned || 0);
+  const withdrawnBirr = Number(instructor?.balanceWithdrawn || 0);
+  const pendingBirr = Number(instructor?.pendingWithdrawal || 0);
+  const availableBirr = Math.max(0, earnedBirr - withdrawnBirr - pendingBirr);
 
-  async function loadInstructorPortal() {
-    try {
-      const res = await fetch("/api/courses/instructor-portal", {
-        cache: "no-store",
-      });
-      if (!res.ok) return;
-      const data = await res.json();
-      if (data?.ok && data?.instructor) {
-        setInstructorProfile(data.instructor);
-        setInstructorStudents(
-          Array.isArray(data.students) ? data.students : []
-        );
-        if (data.instructor.bankName) setBankName(data.instructor.bankName);
-        if (data.instructor.accountName)
-          setAccountName(data.instructor.accountName);
-        if (data.instructor.accountNumber)
-          setAccountNumber(data.instructor.accountNumber);
-      }
-    } catch {}
-  }
+  const activeEnrollment = enrollments.find(
+    (e) => e.enrollmentId === selectedEnrollmentId
+  ) || enrollments[0] || null;
 
-  useEffect(() => {
-    loadInstructorPortal();
-  }, []);
-
+  const unreadCount = notifications.filter((n) => !n.isRead).length;
+  const pendingOrders = orders.filter(
+    (o) => String(o.status || "").toLowerCase() === "pending"
+  );
   const approvedOrders = orders.filter((o) =>
     ["approved", "verified", "paid", "completed"].includes(
       String(o.status || "").toLowerCase()
     )
   );
-  const pendingOrders = orders.filter(
-    (o) =>
-      ![
-        "approved",
-        "verified",
-        "paid",
-        "completed",
-        "rejected",
-        "cancelled",
-        "failed",
-      ].includes(String(o.status || "").toLowerCase())
-  );
-
-  const notifications = [
-    ...orders.map((o) => {
-      const st = String(o.status || "Pending").toLowerCase();
-      const isApproved = ["approved", "verified", "paid", "completed"].includes(
-        st
-      );
-      const isRejected = ["rejected", "cancelled", "failed"].includes(st);
-
-      return {
-        id: `ord-${o.id}`,
-        title: isApproved
-          ? isAm
-            ? `✅ ክፍያዎ በተሳካ ሁኔታ ተረጋግጧል (Approved) — ${o.itemName}`
-            : `✅ Payment Approved & Verified — ${o.itemName}`
-          : isRejected
-          ? isAm
-            ? `❌ ክፍያ/ኦርደር አልጸደቀም (Rejected) — ${o.itemName}`
-            : `❌ Payment / Order Rejected — ${o.itemName}`
-          : isAm
-          ? `⏳ ክፍያዎ በማረጋገጥ ላይ ነው (Pending) — ${o.itemName}`
-          : `⏳ Payment Pending Verification — ${o.itemName}`,
-        body: isApproved
-          ? isAm
-            ? "ክፍያዎ ተረጋግጧል፤ ከ 'ኦርደሮች እና ዳውንሎድ' ክፍል ፋይልዎን ማውረድ ይችላሉ።"
-            : "Your payment has been approved. You can now download your file from Orders & Downloads."
-          : isRejected
-          ? o.notes ||
-            (isAm
-              ? "እባክዎ ደረሰኝዎን ያረጋግጡ ወይም ያነጋግሩን።"
-              : "Please check your receipt or contact support.")
-          : isAm
-          ? "የክፍያ ደረሰኝዎ ደርሶናል፤ ክፍያው ሲረጋገጥ ወዲያውኑ አፕሮቭ ተደርገዋል የሚል ማሳወቂያ ይደርስዎታል።"
-          : "Your receipt is under review. You will be notified as soon as payment is approved.",
-        date: o.date || "",
-      };
-    }),
-    ...enrollments.map((en) => ({
-      id: `trn-${en.id}`,
-      title: isAm
-        ? `🎓 የስልጠና መረጃ: ${en.courseName}`
-        : `🎓 Training Update: ${en.courseName}`,
-      body:
-        en.notes ||
-        (isAm
-          ? `የምዝገባ ሁኔታ: ${en.status} · ክፍያ: ${en.paymentStatus}${
-              en.feePaid > 0
-                ? ` (${Number(en.feePaid).toLocaleString()} ETB)`
-                : ""
-            }${en.schedule ? ` · መርሃ ግብር: ${en.schedule}` : ""}`
-          : `Enrollment status: ${en.status} · Payment: ${en.paymentStatus}${
-              en.feePaid > 0
-                ? ` (${Number(en.feePaid).toLocaleString()} ETB)`
-                : ""
-            }${en.schedule ? ` · Schedule: ${en.schedule}` : ""}`),
-      date: en.date || "",
-    })),
-  ];
-
-  function handleStartEditing() {
-    setMessage("");
-    setIsEditing(true);
-  }
-
-  function handleCancelEditing() {
-    setFullName(customer.fullName || "");
-    setPhone(customer.phone || "");
-    setCity(customer.city || "");
-    setAddress(customer.address || "");
-    setAvatarUrl(customer.avatarUrl || "");
-    setAbout(customer.about || "");
-    setBankName(instructorProfile?.bankName || customer.bankName || "");
-    setAccountName(
-      instructorProfile?.accountName ||
-        customer.accountName ||
-        customer.fullName ||
-        ""
-    );
-    setAccountNumber(
-      instructorProfile?.accountNumber || customer.accountNumber || ""
-    );
-    setIsEditing(false);
-    setMessage("");
-    if (fileInputRef.current) fileInputRef.current.value = "";
-  }
 
   async function handleAvatarFileChange(e: React.ChangeEvent<HTMLInputElement>) {
     if (!isEditing) return;
     const file = e.target.files?.[0];
     if (!file) return;
-
     if (file.size > 5 * 1024 * 1024) {
-      setMessage(
-        isAm
-          ? "❌ የፎቶ መጠን ከ 5MB ማለፍ የለበትም።"
-          : "❌ Photo size must be 5MB or less."
-      );
-      if (fileInputRef.current) fileInputRef.current.value = "";
+      setMessage(isAm ? "❌ የፎቶ መጠን ከ 5MB ማለፍ የለበትም።" : "❌ Photo must be 5MB or less.");
       return;
     }
-
     setUploadingAvatar(true);
-    setMessage(
-      isAm ? "⏳ ፎቶ በመጫን ላይ..." : "⏳ Uploading profile photo..."
-    );
-
+    setMessage(isAm ? "⏳ ፎቶ በመጫን ላይ..." : "⏳ Uploading...");
     try {
-      const formData = new FormData();
-      formData.append("file", file);
-
-      const res = await fetch("/api/client/avatar", {
-        method: "POST",
-        body: formData,
-      });
+      const fd = new FormData();
+      fd.append("file", file);
+      fd.append("folder", "click-computer/profiles");
+      const res = await fetch("/api/upload", { method: "POST", body: fd });
       const data = await res.json();
-
-      if (!res.ok || !data.url) {
-        setMessage(
-          `❌ ${
-            data.error ||
-            (isAm ? "ፎቶውን መጫን አልተሳካም።" : "Failed to upload photo.")
-          }`
-        );
+      if (!res.ok || !(data.url || data.secure_url)) {
+        setMessage(`❌ ${data.error || "Upload failed"}`);
       } else {
-        setAvatarUrl(data.url);
-        setMessage(
-          isAm
-            ? "✅ ፎቶው ተጭኗል፤ ለማስቀመጥ 'ለውጦችን አስቀምጥ' ይጫኑ።"
-            : "✅ Photo uploaded. Click 'Save Changes' to save to your profile."
-        );
+        setAvatarUrl(data.url || data.secure_url);
+        setMessage(isAm ? "✅ ፎቶ ተጭኗል! 'አስቀምጥ' ይጫኑ።" : "✅ Photo uploaded!");
       }
-    } catch {
-      setMessage(
-        isAm
-          ? "❌ ፎቶውን በመጫን ላይ የኔትወርክ ችግር አጋጥሟል።"
-          : "❌ Network error while uploading photo."
-      );
+    } catch (err: any) {
+      setMessage(`❌ ${err.message}`);
     } finally {
       setUploadingAvatar(false);
-      if (fileInputRef.current) fileInputRef.current.value = "";
     }
   }
 
   async function handleSaveProfile(e: React.FormEvent) {
     e.preventDefault();
-    if (!isEditing) return;
-    setMessage("");
-
     if (!fullName.trim()) {
-      setMessage(isAm ? "❌ ሙሉ ስም ግዴታ ነው።" : "❌ Full name is required.");
+      setMessage(isAm ? "❌ ሙሉ ስም ግዴታ ነው።" : "❌ Full name required.");
       return;
     }
-
-    if (!phone.trim() || !isValidPhoneClient(phone)) {
-      setMessage(
-        isAm
-          ? "❌ እባክዎ ትክክለኛ የስልክ ቁጥር ያስገቡ (ለምሳሌ 0912345678 ወይም +251912345678)።"
-          : "❌ Please enter a valid phone number (e.g. 0912345678 or +251912345678)."
-      );
+    if (!isValidPhoneClient(phone)) {
+      setMessage(isAm ? "❌ ትክክለኛ ስልክ ቁጥር ያስገቡ።" : "❌ Valid phone required.");
       return;
     }
-
     setSaving(true);
+    setMessage("");
     try {
-      const res = await fetch("/api/client/profile", {
-        method: "PATCH",
+      const res = await fetch("/api/client/account", {
+        method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           fullName: fullName.trim(),
           phone: phone.trim(),
           city: city.trim(),
           address: address.trim(),
-          avatarUrl: avatarUrl.trim(),
+          photoUrl: avatarUrl.trim(),
           about: about.trim(),
           bankName: bankName.trim(),
           accountName: accountName.trim(),
@@ -292,329 +150,406 @@ export default function ClientDashboardClient({
         }),
       });
       const data = await res.json();
-      if (!res.ok) {
-        setMessage(
-          `❌ ${data.error || (isAm ? "ማስቀመጥ አልተሳካም" : "Update failed")}`
-        );
+      if (!res.ok || !data.ok) {
+        setMessage(`❌ ${data.error || "Save failed"}`);
       } else {
-        setMessage(
-          isAm
-            ? "✅ የግል መረጃዎ እና የባንክ መረጃዎ በተሳካ ሁኔታ ተቀምጧል!"
-            : "✅ Profile and bank settings saved successfully!"
-        );
+        setMessage(isAm ? "✅ በስኬት ተቀምጧል!" : "✅ Saved successfully!");
         setIsEditing(false);
-        await loadInstructorPortal();
+        window.dispatchEvent(new Event("client-auth-changed"));
         router.refresh();
       }
-    } catch {
-      setMessage(isAm ? "❌ የኔትወርክ ችግር" : "❌ Network error");
+    } catch (err: any) {
+      setMessage(`❌ ${err.message}`);
     } finally {
       setSaving(false);
     }
   }
 
-  async function handleInstructorApplication(e: React.FormEvent) {
-    e.preventDefault();
-    setSubmittingInstructor(true);
-    setMessage("");
-    try {
-      const res = await fetch("/api/courses/instructor-portal", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "apply",
-          fullName: applyForm.fullName.trim() || fullName.trim(),
-          phone: applyForm.phone.trim() || phone.trim(),
-          photoUrl: avatarUrl.trim(),
-          specialization: applyForm.specialization.trim(),
-          revenueShareMode: applyForm.revenueShareMode,
-          assignedCourseIds: applyForm.assignedCourseIds,
-          bankName: bankName.trim(),
-          accountName: accountName.trim(),
-          accountNumber: accountNumber.trim(),
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok || !data.ok) {
-        setMessage(
-          `❌ ${
-            data.error ||
-            (isAm ? "ማመልከት አልተሳካም" : "Failed to submit application")
-          }`
-        );
-      } else {
-        setMessage(
-          isAm
-            ? "✅ የአሰልጣኝነት ማመልከቻዎ በስኬት ተልኳል! በአድሚን ሲጸድቅ የ50% የገቢ ክትትል ዳሽቦርድ ይከፈታል።"
-            : "✅ Instructor application submitted! Once approved by admin, your 50% revenue dashboard activates."
-        );
-        await loadInstructorPortal();
-      }
-    } catch {
-      setMessage(isAm ? "❌ የኔትወርክ ችግር" : "❌ Network error");
-    } finally {
-      setSubmittingInstructor(false);
-    }
-  }
-
-  async function handleLogout() {
-    await fetch("/api/client/logout", { method: "POST" });
-    router.push("/client/login");
-    router.refresh();
+  async function markNotifRead(id: string) {
+    await fetch("/api/notifications", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "mark_read", id }),
+    });
+    setNotifications((prev) =>
+      prev.map((n) => (n.id === id ? { ...n, isRead: true } : n))
+    );
   }
 
   function renderStatusBadge(status: string) {
-    const s = String(status || "Pending").toLowerCase();
-    if (["approved", "verified", "paid", "completed", "enrolled"].includes(s)) {
+    const s = String(status || "pending").toLowerCase();
+    if (["approved", "verified", "paid", "completed", "enrolled", "active"].includes(s)) {
       return (
-        <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-sky-50 text-blue-800 border border-sky-200">
-          ✅ {isAm ? "ተረጋግጧል (Approved)" : status}
+        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+          ✅ {isAm ? "ጸድቋል" : "Approved"}
         </span>
       );
     }
     if (["rejected", "cancelled", "failed"].includes(s)) {
       return (
-        <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-red-50 text-red-700 border border-red-200">
-          ❌ {isAm ? "ተሰርዟል (Rejected)" : "Rejected"}
+        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-rose-50 text-rose-700 border border-rose-200">
+          ❌ {isAm ? "ተከልክሏል" : "Rejected"}
         </span>
       );
     }
     return (
-      <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-amber-50 text-amber-700 border border-amber-200">
-        ⏳ {isAm ? "በመጠባበቅ ላይ (Pending)" : "Pending"}
+      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
+        ⏳ {isAm ? "በመጠባበቅ" : "Pending"}
       </span>
     );
   }
 
-  const initials = (fullName || customer.email || "U")
-    .trim()
-    .charAt(0)
-    .toUpperCase();
-
+  const initials = (fullName || customer.email || "U").trim().charAt(0).toUpperCase();
   const inputClass = isEditing
     ? "w-full rounded-xl border border-sky-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:ring-2 focus:ring-blue-600 outline-none"
     : "w-full rounded-xl border border-slate-200 bg-slate-100/80 px-3.5 py-2.5 text-sm text-slate-600 cursor-not-allowed outline-none";
 
-  const isApprovedInstructor =
-    instructorProfile &&
-    ["active", "approved"].includes(
-      String(instructorProfile.status || "").toLowerCase()
-    );
-  const is5050Instructor =
-    instructorProfile?.revenueShareMode === "independent_50_50";
-  const earnedBirr = Number(instructorProfile?.balanceEarned || 0);
-  const withdrawnBirr = Number(instructorProfile?.balanceWithdrawn || 0);
-  const availableBirr = Math.max(0, earnedBirr - withdrawnBirr);
+  // ✅ ታቦች
+  const tabs = [
+    { key: "overview" as TabKey, label: "📊 " + (isAm ? "አጠቃላይ" : "Overview"), badge: 0 },
+    { key: "orders" as TabKey, label: "📦 " + (isAm ? "ኦርደሮች" : "Orders"), badge: orders.length },
+    { key: "courses" as TabKey, label: "🎓 " + (isAm ? "ስልጠናዎች" : "Courses"), badge: enrollments.length },
+    { key: "classroom" as TabKey, label: "🏫 " + (isAm ? "መማሪያ" : "Classroom"), badge: 0 },
+  ];
+  if (isApprovedInstructor) {
+    tabs.push({ key: "instructor" as TabKey, label: "👨‍🏫 " + (isAm ? "አሰልጣኝ" : "Instructor"), badge: 0 });
+  }
+  tabs.push(
+    { key: "notifications" as TabKey, label: "🔔 " + (isAm ? "ማሳወቂያ" : "Alerts"), badge: unreadCount },
+    { key: "settings" as TabKey, label: "⚙️ " + (isAm ? "ሴቲንግ" : "Settings"), badge: 0 }
+  );
 
   return (
-    <main className="bg-slate-50 py-8 px-4 sm:px-6 lg:px-8">
-      <div className="max-w-6xl mx-auto space-y-6">
-        {/* Blue Brand Header Inside Main Website */}
-        <div className="bg-gradient-to-r from-blue-900 via-blue-800 to-sky-700 text-white rounded-2xl p-6 shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex items-center gap-4">
-            <div className="w-16 h-16 rounded-2xl bg-white/15 border border-sky-300/40 flex items-center justify-center overflow-hidden shrink-0">
-              {avatarUrl ? (
-                <img
-                  src={avatarUrl}
-                  alt={fullName}
-                  className="w-full h-full object-cover"
-                />
-              ) : (
-                <span className="text-2xl font-extrabold text-white">
-                  {initials}
-                </span>
-              )}
-            </div>
-            <div>
-              <p className="text-xs uppercase tracking-wider text-sky-200 font-semibold">
-                Client ID: {customer.customerId}
-              </p>
-              <h1 className="text-2xl sm:text-3xl font-extrabold mt-0.5">
-                {isAm
-                  ? `እንኳን ደህና መጡ፣ ${fullName}!`
-                  : `Welcome back, ${fullName}!`}
-              </h1>
-              <p className="text-sm text-sky-100 mt-0.5">
-                {customer.email} {phone ? `· ${phone}` : ""}
-              </p>
-              {about && (
-                <p className="text-xs text-sky-100/90 mt-1 line-clamp-1">
-                  “{about}”
+    <main className="bg-gradient-to-br from-slate-50 via-white to-sky-50/30 min-h-screen">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+        {/* HERO HEADER */}
+        <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-blue-950 via-blue-800 to-sky-600 text-white p-6 sm:p-8 shadow-xl">
+          <div className="absolute top-0 right-0 w-64 h-64 bg-sky-400/20 rounded-full blur-3xl -mr-20 -mt-20" />
+          <div className="absolute bottom-0 left-0 w-48 h-48 bg-blue-400/20 rounded-full blur-2xl -ml-16 -mb-16" />
+
+          <div className="relative flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+            <div className="flex items-center gap-4">
+              <div className="relative">
+                <div className="w-20 h-20 rounded-2xl bg-white/20 border-2 border-white/40 flex items-center justify-center overflow-hidden backdrop-blur-sm shrink-0">
+                  {avatarUrl ? (
+                    <img src={avatarUrl} alt={fullName} className="w-full h-full object-cover" />
+                  ) : (
+                    <span className="text-3xl font-extrabold">{initials}</span>
+                  )}
+                </div>
+                {isApprovedInstructor && (
+                  <div className="absolute -bottom-1 -right-1 w-7 h-7 rounded-full bg-orange-500 border-2 border-white flex items-center justify-center text-sm shadow-lg">
+                    👨‍🏫
+                  </div>
+                )}
+              </div>
+              <div className="min-w-0">
+                <p className="text-[11px] font-bold text-sky-200 uppercase tracking-wider">
+                  Client ID: {customer.customerId}
                 </p>
-              )}
+                <h1 className="text-2xl sm:text-3xl font-extrabold mt-1 truncate">
+                  {isAm ? "እንኳን ደህና መጡ" : "Welcome"}, {fullName}!
+                </h1>
+                <p className="text-sm text-sky-100 mt-1 truncate">
+                  {customer.email} {phone ? `· ${phone}` : ""}
+                </p>
+                {about && (
+                  <p className="text-xs text-sky-100/80 mt-1 line-clamp-1 italic">
+                    "{about}"
+                  </p>
+                )}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap gap-2">
+              <Link
+                href="/courses"
+                className="px-4 py-2.5 rounded-xl bg-white/95 text-blue-900 hover:bg-white text-xs font-extrabold shadow-lg transition"
+              >
+                🎓 {isAm ? "አዲስ ኮርስ" : "New Course"}
+              </Link>
+              <Link
+                href="/store/digital"
+                className="px-4 py-2.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-extrabold shadow-lg transition"
+              >
+                💎 {isAm ? "ዲጂታል" : "Digital"}
+              </Link>
+              <Link
+                href="/store"
+                className="px-4 py-2.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold border border-white/20 transition"
+              >
+                🛍️ {isAm ? "ሱቅ" : "Store"}
+              </Link>
             </div>
           </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <Link
-              href="/store"
-              className="px-3.5 py-2 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold transition"
-            >
-              🛒 {isAm ? "ሱቅ" : "Store"}
-            </Link>
-            <Link
-              href="/store/digital"
-              className="px-3.5 py-2 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold transition"
-            >
-              💎 {isAm ? "ዲጂታል" : "Digital"}
-            </Link>
-            <Link
-              href="/courses"
-              className="px-3.5 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-white text-xs font-bold transition"
-            >
-              🎓 {isAm ? "ስልጠና ይመዝገቡ" : "Enroll Course"}
-            </Link>
-            <button
-              type="button"
-              onClick={handleLogout}
-              className="px-3.5 py-2 rounded-xl bg-blue-950/70 hover:bg-blue-950 text-white text-xs font-bold border border-sky-300/30 transition"
-            >
-              {isAm ? "ውጣ" : "Logout"}
-            </button>
-          </div>
         </div>
 
-        {/* Summary Stats */}
+        {/* STATS CARDS */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-          <div className="bg-white rounded-2xl border border-sky-100 p-4 shadow-2xs">
-            <p className="text-xs font-semibold text-slate-500">
-              {isAm ? "ጠቅላላ ኦርደሮች" : "Total Orders"}
-            </p>
-            <p className="text-2xl font-extrabold text-blue-950 mt-1">
-              {orders.length}
-            </p>
+          <div className="bg-white rounded-2xl border border-slate-200 p-4 hover:shadow-md transition group">
+            <div className="flex items-center justify-between">
+              <div className="w-10 h-10 rounded-xl bg-blue-50 flex items-center justify-center text-xl group-hover:scale-110 transition">
+                📦
+              </div>
+              <span className="text-[10px] font-bold uppercase text-blue-600 bg-blue-50 px-2 py-0.5 rounded-md">
+                {isAm ? "ጠቅላላ" : "Total"}
+              </span>
+            </div>
+            <p className="text-xs text-slate-500 mt-2">{isAm ? "ኦርደሮች" : "Orders"}</p>
+            <p className="text-2xl font-extrabold text-slate-900">{orders.length}</p>
           </div>
-          <div className="bg-white rounded-2xl border border-sky-100 p-4 shadow-2xs">
-            <p className="text-xs font-semibold text-slate-500">
-              {isAm ? "ጸድቋል / ዳውንሎድ" : "Approved / Download"}
-            </p>
-            <p className="text-2xl font-extrabold text-blue-700 mt-1">
-              {approvedOrders.length}
-            </p>
+
+          <div className="bg-white rounded-2xl border border-slate-200 p-4 hover:shadow-md transition group">
+            <div className="flex items-center justify-between">
+              <div className="w-10 h-10 rounded-xl bg-emerald-50 flex items-center justify-center text-xl group-hover:scale-110 transition">
+                ✅
+              </div>
+              <span className="text-[10px] font-bold uppercase text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-md">
+                {isAm ? "ጸድቋል" : "Done"}
+              </span>
+            </div>
+            <p className="text-xs text-slate-500 mt-2">{isAm ? "የጸደቁ" : "Approved"}</p>
+            <p className="text-2xl font-extrabold text-emerald-700">{approvedOrders.length}</p>
           </div>
-          <div className="bg-white rounded-2xl border border-sky-100 p-4 shadow-2xs">
-            <p className="text-xs font-semibold text-slate-500">
-              {isAm ? "በመጠባበቅ ላይ" : "Pending Payment"}
-            </p>
-            <p className="text-2xl font-extrabold text-amber-600 mt-1">
-              {pendingOrders.length}
-            </p>
+
+          <div className="bg-white rounded-2xl border border-slate-200 p-4 hover:shadow-md transition group">
+            <div className="flex items-center justify-between">
+              <div className="w-10 h-10 rounded-xl bg-amber-50 flex items-center justify-center text-xl group-hover:scale-110 transition">
+                ⏳
+              </div>
+              <span className="text-[10px] font-bold uppercase text-amber-600 bg-amber-50 px-2 py-0.5 rounded-md">
+                {isAm ? "በመጠባበቅ" : "Pending"}
+              </span>
+            </div>
+            <p className="text-xs text-slate-500 mt-2">{isAm ? "በመጠባበቅ ላይ" : "Pending"}</p>
+            <p className="text-2xl font-extrabold text-amber-600">{pendingOrders.length}</p>
           </div>
-          <div className="bg-white rounded-2xl border border-sky-100 p-4 shadow-2xs">
-            <p className="text-xs font-semibold text-slate-500">
-              {isAm ? "የተመዘገቡ ኮርሶች" : "Enrolled Courses"}
-            </p>
-            <p className="text-2xl font-extrabold text-sky-600 mt-1">
-              {enrollments.length}
-            </p>
+
+          <div className="bg-white rounded-2xl border border-slate-200 p-4 hover:shadow-md transition group">
+            <div className="flex items-center justify-between">
+              <div className="w-10 h-10 rounded-xl bg-sky-50 flex items-center justify-center text-xl group-hover:scale-110 transition">
+                🎓
+              </div>
+              <span className="text-[10px] font-bold uppercase text-sky-600 bg-sky-50 px-2 py-0.5 rounded-md">
+                {isAm ? "ኮርሶች" : "Courses"}
+              </span>
+            </div>
+            <p className="text-xs text-slate-500 mt-2">{isAm ? "የተመዘገቡ" : "Enrolled"}</p>
+            <p className="text-2xl font-extrabold text-sky-700">{enrollments.length}</p>
           </div>
         </div>
 
-        {/* Navigation Tabs */}
-        <div className="flex flex-wrap gap-2 bg-white p-2 rounded-2xl border border-sky-100 shadow-2xs">
-          <button
-            type="button"
-            onClick={() => setActiveTab("orders")}
-            className={`px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition ${
-              activeTab === "orders"
-                ? "bg-blue-600 text-white shadow-2xs"
-                : "text-slate-600 hover:bg-sky-50"
-            }`}
-          >
-            📦 {isAm ? "ኦርደሮች እና ዳውንሎድ" : "Orders & Downloads"} (
-            {orders.length})
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab("courses")}
-            className={`px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition ${
-              activeTab === "courses"
-                ? "bg-blue-600 text-white shadow-2xs"
-                : "text-slate-600 hover:bg-sky-50"
-            }`}
-          >
-            🎓 {isAm ? "ትምህርት፣ ክፍያ & ሰርትፊኬት" : "Courses, Fees & Certs"} (
-            {enrollments.length})
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab("instructor")}
-            className={`px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition ${
-              activeTab === "instructor"
-                ? "bg-blue-600 text-white shadow-2xs"
-                : "text-slate-600 hover:bg-sky-50"
-            }`}
-          >
-            👨‍🏫{" "}
-            {isApprovedInstructor
-              ? isAm
-                ? "የአሰልጣኝ & 50% ገቢ"
-                : "Instructor & 50% Share"
-              : isAm
-              ? "ለአሰልጣኝነት አመልክት"
-              : "Apply as Instructor"}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab("notifications")}
-            className={`px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition ${
-              activeTab === "notifications"
-                ? "bg-blue-600 text-white shadow-2xs"
-                : "text-slate-600 hover:bg-sky-50"
-            }`}
-          >
-            🔔 {isAm ? "ማሳወቂያዎች" : "Notifications"} ({notifications.length})
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setActiveTab("settings");
-              setIsEditing(false);
-              setMessage("");
-            }}
-            className={`px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition ml-auto ${
-              activeTab === "settings"
-                ? "bg-blue-900 text-white shadow-2xs"
-                : "text-slate-600 hover:bg-sky-50"
-            }`}
-          >
-            ⚙️ {isAm ? "ሴቲንግ & ባንክ" : "Settings & Bank"}
-          </button>
+        {/* NAVIGATION TABS */}
+        <div className="sticky top-16 z-20 bg-white/95 backdrop-blur-md rounded-2xl border border-slate-200 shadow-sm p-2">
+          <div className="flex flex-wrap gap-1.5">
+            {tabs.map((t) => (
+              <button
+                key={t.key}
+                type="button"
+                onClick={() => setActiveTab(t.key)}
+                className={`relative px-3.5 py-2 rounded-xl text-xs font-bold transition-all ${
+                  activeTab === t.key
+                    ? "bg-gradient-to-r from-blue-600 to-sky-600 text-white shadow-md"
+                    : "text-slate-600 hover:bg-slate-100"
+                }`}
+              >
+                {t.label}
+                {t.badge > 0 && (
+                  <span
+                    className={`ml-1.5 inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-extrabold ${
+                      activeTab === t.key
+                        ? "bg-white text-blue-600"
+                        : "bg-rose-500 text-white"
+                    }`}
+                  >
+                    {t.badge > 9 ? "9+" : t.badge}
+                  </span>
+                )}
+              </button>
+            ))}
+          </div>
         </div>
 
-        {/* TAB 1: ORDERS, RECEIPTS & DOWNLOADS */}
+        {/* ============ TAB CONTENT ============ */}
+
+        {/* OVERVIEW */}
+        {activeTab === "overview" && (
+          <div className="grid lg:grid-cols-3 gap-4">
+            <div className="lg:col-span-2 space-y-4">
+              {/* Quick Actions */}
+              <div className="bg-white rounded-2xl border border-slate-200 p-5">
+                <h2 className="text-sm font-extrabold text-slate-900 mb-4 flex items-center gap-2">
+                  ⚡ {isAm ? "ፈጣን እርምጃዎች" : "Quick Actions"}
+                </h2>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  <Link
+                    href="/courses"
+                    className="p-3 rounded-xl bg-blue-50 hover:bg-blue-100 border border-blue-200 text-center transition group"
+                  >
+                    <div className="text-2xl mb-1 group-hover:scale-110 transition">🎓</div>
+                    <p className="text-[11px] font-bold text-blue-700">
+                      {isAm ? "ኮርስ ተመዝገብ" : "Enroll"}
+                    </p>
+                  </Link>
+                  <Link
+                    href="/store/digital"
+                    className="p-3 rounded-xl bg-purple-50 hover:bg-purple-100 border border-purple-200 text-center transition group"
+                  >
+                    <div className="text-2xl mb-1 group-hover:scale-110 transition">💎</div>
+                    <p className="text-[11px] font-bold text-purple-700">
+                      {isAm ? "ዲጂታል" : "Digital"}
+                    </p>
+                  </Link>
+                  <Link
+                    href="/store"
+                    className="p-3 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-center transition group"
+                  >
+                    <div className="text-2xl mb-1 group-hover:scale-110 transition">🛍️</div>
+                    <p className="text-[11px] font-bold text-emerald-700">
+                      {isAm ? "ሱቅ" : "Store"}
+                    </p>
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab("messages" as any)}
+                    className="p-3 rounded-xl bg-orange-50 hover:bg-orange-100 border border-orange-200 text-center transition group"
+                  >
+                    <div className="text-2xl mb-1 group-hover:scale-110 transition">✉️</div>
+                    <p className="text-[11px] font-bold text-orange-700">
+                      {isAm ? "መልዕክት" : "Messages"}
+                    </p>
+                  </button>
+                </div>
+              </div>
+
+              {/* Recent Orders */}
+              <div className="bg-white rounded-2xl border border-slate-200 p-5">
+                <div className="flex items-center justify-between mb-4">
+                  <h2 className="text-sm font-extrabold text-slate-900">
+                    📦 {isAm ? "የቅርብ ጊዜ ኦርደሮች" : "Recent Orders"}
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab("orders")}
+                    className="text-[11px] font-bold text-blue-600 hover:underline"
+                  >
+                    {isAm ? "ሁሉንም →" : "View All →"}
+                  </button>
+                </div>
+                {orders.length === 0 ? (
+                  <p className="text-xs text-slate-500 py-6 text-center">
+                    {isAm ? "እስካሁን ምንም ኦርደር የለም" : "No orders yet"}
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    {orders.slice(0, 3).map((o) => (
+                      <div
+                        key={o.id}
+                        className="flex items-center justify-between p-3 rounded-xl bg-slate-50 border border-slate-100 hover:border-sky-200 transition"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <p className="text-xs font-bold text-slate-900 truncate">
+                            {o.productTitle}
+                          </p>
+                          <p className="text-[10px] text-slate-500">
+                            #{o.id} · {Number(o.price).toLocaleString()} ETB
+                          </p>
+                        </div>
+                        {renderStatusBadge(o.status)}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Sidebar — Notifications + Instructor */}
+            <div className="space-y-4">
+              {isApprovedInstructor && (
+                <div className="bg-gradient-to-br from-orange-500 to-amber-500 rounded-2xl p-5 text-white shadow-lg">
+                  <div className="flex items-center gap-2 mb-2">
+                    <span className="text-2xl">👨‍🏫</span>
+                    <span className="text-xs font-bold bg-white/20 px-2 py-0.5 rounded-md">
+                      {isAm ? "አሰልጣኝ" : "Instructor"}
+                    </span>
+                  </div>
+                  <p className="text-xs opacity-90">{isAm ? "ያለ ገቢ" : "Available"}</p>
+                  <p className="text-3xl font-extrabold mt-1">
+                    {availableBirr.toLocaleString()} <span className="text-sm">ETB</span>
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab("instructor")}
+                    className="mt-3 w-full py-2 rounded-xl bg-white text-orange-700 text-xs font-bold hover:bg-orange-50 transition"
+                  >
+                    {isAm ? "የአሰልጣኝ ክፍል →" : "Instructor Workspace →"}
+                  </button>
+                </div>
+              )}
+
+              <div className="bg-white rounded-2xl border border-slate-200 p-5">
+                <div className="flex items-center justify-between mb-3">
+                  <h3 className="text-sm font-extrabold text-slate-900">
+                    🔔 {isAm ? "ማሳወቂያዎች" : "Notifications"}
+                  </h3>
+                  {unreadCount > 0 && (
+                    <span className="px-2 py-0.5 rounded-full bg-rose-500 text-white text-[10px] font-bold">
+                      {unreadCount} {isAm ? "አዲስ" : "new"}
+                    </span>
+                  )}
+                </div>
+                {notifications.length === 0 ? (
+                  <p className="text-xs text-slate-500 py-4 text-center">
+                    {isAm ? "አዲስ ማሳወቂያ የለም" : "No notifications"}
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    {notifications.slice(0, 3).map((n) => (
+                      <div
+                        key={n.id}
+                        className={`p-2.5 rounded-lg text-xs border ${
+                          !n.isRead
+                            ? "bg-sky-50 border-sky-200"
+                            : "bg-slate-50 border-slate-100"
+                        }`}
+                      >
+                        <p className="font-bold text-slate-900 line-clamp-1">
+                          {n.title}
+                        </p>
+                        <p className="text-[10px] text-slate-600 mt-0.5 line-clamp-2">
+                          {n.message}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ORDERS */}
         {activeTab === "orders" && (
-          <div className="bg-white rounded-2xl border border-sky-100 p-5 sm:p-6 shadow-2xs space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-lg font-extrabold text-blue-950">
-                📦{" "}
-                {isAm
-                  ? "የእኔ ኦርደሮች፣ ደረሰኞች እና ዳውንሎዶች"
-                  : "My Orders, Receipts & Downloads"}
+          <div className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6">
+            <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+              <h2 className="text-lg font-extrabold text-slate-900">
+                📦 {isAm ? "የእኔ ኦርደሮች" : "My Orders"}
               </h2>
-              <div className="flex gap-3 text-xs font-bold">
+              <div className="flex gap-2 text-[11px] font-bold">
                 <Link href="/store" className="text-blue-700 hover:underline">
-                  + {isAm ? "ፊዚካል እቃ" : "Physical Store"}
+                  + {isAm ? "ፊዚካል" : "Physical"}
                 </Link>
-                <Link
-                  href="/store/digital"
-                  className="text-sky-700 hover:underline"
-                >
-                  + {isAm ? "ዲጂታል እቃ" : "Digital Store"}
+                <Link href="/store/digital" className="text-purple-700 hover:underline">
+                  + {isAm ? "ዲጂታል" : "Digital"}
                 </Link>
               </div>
             </div>
 
             {orders.length === 0 ? (
-              <div className="text-center py-12 space-y-3">
-                <p className="text-sm text-slate-500">
-                  {isAm
-                    ? "እስካሁን ምንም ኦርደር አላደረጉም።"
-                    : "You haven't placed any orders yet."}
+              <div className="text-center py-12">
+                <p className="text-4xl mb-2">📭</p>
+                <p className="text-sm text-slate-500 mb-4">
+                  {isAm ? "እስካሁን ምንም ኦርደር አላደረጉም" : "No orders yet"}
                 </p>
                 <Link
                   href="/store/digital"
@@ -625,444 +560,211 @@ export default function ClientDashboardClient({
               </div>
             ) : (
               <div className="space-y-3">
-                {orders.map((order) => {
-                  const st = String(order.status || "").toLowerCase();
-                  const isApproved = [
-                    "approved",
-                    "verified",
-                    "paid",
-                    "completed",
-                  ].includes(st);
-                  const isRejected = ["rejected", "cancelled", "failed"].includes(
-                    st
-                  );
-
-                  return (
-                    <div
-                      key={order.id}
-                      className="rounded-xl border border-sky-100 p-4 space-y-3 hover:border-sky-300 transition"
-                    >
-                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                        <div className="space-y-1">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="text-xs font-mono text-slate-400">
-                              #{order.id}
-                            </span>
-                            {renderStatusBadge(order.status)}
-                            <span className="text-xs px-2 py-0.5 rounded bg-sky-50 text-blue-800 font-semibold">
-                              {order.type}
-                            </span>
-                          </div>
-                          <h3 className="font-bold text-slate-900">
-                            {order.itemName}
-                          </h3>
-                          <p className="text-xs text-slate-500">
-                            {Number(order.amount || 0).toLocaleString()} ETB
-                            {order.paymentReference
-                              ? ` · Ref: ${order.paymentReference}`
-                              : ""}
-                            {order.date ? ` · ${order.date}` : ""}
-                          </p>
+                {orders.map((order) => (
+                  <div
+                    key={order.id}
+                    className="p-4 rounded-xl border border-slate-200 hover:border-sky-300 hover:shadow-sm transition"
+                  >
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2 mb-1">
+                          <span className="text-[10px] font-mono text-slate-400">
+                            #{order.id}
+                          </span>
+                          {renderStatusBadge(order.status)}
                         </div>
-
-                        <div className="flex flex-wrap items-center gap-2">
-                          {order.receiptUrl && (
-                            <a
-                              href={order.receiptUrl}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="px-3 py-2 rounded-lg border border-sky-200 text-blue-900 hover:bg-sky-50 text-xs font-bold"
-                            >
-                              🧾 {isAm ? "ደረሰኝ እይ" : "View Receipt"}
-                            </a>
-                          )}
-
-                          {isApproved && order.downloadUrl ? (
-                            <a
-                              href={order.downloadUrl}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-2xs"
-                            >
-                              ⬇️ {isAm ? "ዳውንሎድ አድርግ" : "Download File"}
-                            </a>
-                          ) : isRejected ? (
-                            <span className="text-xs text-red-700 font-semibold">
-                              {isAm
-                                ? "ኦርደሩ አልጸደቀም (Rejected)"
-                                : "Order Rejected"}
-                            </span>
-                          ) : (
-                            <span className="text-xs text-amber-700 font-semibold">
-                              {isAm
-                                ? "ክፍያው ሲጸድቅ ዳውንሎድ ይከፈታል"
-                                : "Download unlocks after approval"}
-                            </span>
-                          )}
-                        </div>
+                        <h3 className="text-sm font-bold text-slate-900 truncate">
+                          {order.productTitle}
+                        </h3>
+                        <p className="text-xs text-slate-500 mt-0.5">
+                          💰 {Number(order.price).toLocaleString()} ETB · 📅{" "}
+                          {order.createdAt?.slice(0, 10)}
+                        </p>
                       </div>
+                      {String(order.status || "").toLowerCase() === "approved" && order.downloadToken && (
+                        <a
+                          href={`/api/digital/download?token=${order.downloadToken}`}
+                          className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-sm whitespace-nowrap"
+                        >
+                          ⬇️ {isAm ? "ዳውንሎድ" : "Download"}
+                        </a>
+                      )}
                     </div>
-                  );
-                })}
+                  </div>
+                ))}
               </div>
             )}
           </div>
         )}
 
-        {/* TAB 2: COURSES, TRAINING FEES & CERTIFICATES */}
+        {/* COURSES */}
         {activeTab === "courses" && (
-          <div className="space-y-6">
-            <div className="bg-white rounded-2xl border border-sky-100 p-5 sm:p-6 shadow-2xs space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="text-lg font-extrabold text-blue-950">
-                  🎓{" "}
-                  {isAm
-                    ? "የተመዘገብኩባቸው ስልጠናዎች፣ ክፍያ እና ሰርትፊኬት"
-                    : "My Enrolled Training, Fees & Certificates"}{" "}
-                  ({enrollments.length})
+          <div className="space-y-4">
+            <div className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+                <h2 className="text-lg font-extrabold text-slate-900">
+                  🎓 {isAm ? "የተመዘገቡ ስልጠናዎች" : "My Enrollments"}
                 </h2>
                 <Link
                   href="/courses"
                   className="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold"
                 >
-                  + {isAm ? "ለስልጠና ይመዝገቡ" : "Enroll in a Course"}
+                  + {isAm ? "አዲስ ተመዝገብ" : "New Enrollment"}
                 </Link>
               </div>
 
               {enrollments.length === 0 ? (
-                <p className="text-sm text-slate-500">
-                  {isAm
-                    ? "እስካሁን በምንም ስልጠና አልተመዘገቡም። ከታች ያሉትን ኮርሶች ይመልከቱ።"
-                    : "You are not enrolled in any training yet. Browse available courses below."}
+                <p className="text-sm text-slate-500 py-6 text-center">
+                  {isAm ? "እስካሁን በምንም ስልጠና አልተመዘገቡም" : "No enrollments yet"}
                 </p>
               ) : (
                 <div className="grid sm:grid-cols-2 gap-4">
                   {enrollments.map((en) => (
                     <div
-                      key={en.id}
-                      className="rounded-xl border border-sky-200 bg-sky-50/40 p-4 space-y-2.5"
+                      key={en.enrollmentId}
+                      className="rounded-xl border border-sky-200 bg-gradient-to-br from-sky-50/50 to-white p-4 space-y-3"
                     >
                       <div className="flex items-start justify-between gap-2">
-                        <div>
-                          <h3 className="font-bold text-slate-900">
-                            {en.courseName}
-                          </h3>
-                          <p className="text-xs text-slate-500 mt-0.5">
-                            {isAm ? "የምዝገባ ሁኔታ" : "Enrollment"}:{" "}
-                            <span className="font-bold text-slate-800">
-                              {en.status}
-                            </span>
-                          </p>
-                        </div>
-                        {renderStatusBadge(en.paymentStatus)}
+                        <h3 className="text-sm font-bold text-slate-900">
+                          {en.courseTitle}
+                        </h3>
+                        {renderStatusBadge(en.enrollmentStatus)}
                       </div>
 
-                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-700 bg-white p-2.5 rounded-lg border border-sky-100">
+                      <div className="flex items-center justify-between text-xs text-slate-700 bg-white p-2.5 rounded-lg border border-slate-100">
                         <span>
-                          💳 {isAm ? "የተከፈለ የስልጠና ክፍያ" : "Training Fee Paid"}:{" "}
-                          <strong>
-                            {Number(en.feePaid || 0).toLocaleString()} ETB
-                          </strong>
-                        </span>
-                        <span>
-                          📌 {isAm ? "ክፍያ" : "Payment"}:{" "}
-                          <strong>{en.paymentStatus || "Pending"}</strong>
+                          💳 {isAm ? "የተከፈለ" : "Paid"}:
+                          <strong className="ml-1 text-blue-700">
+                            {Number(en.paidAmount).toLocaleString()}
+                          </strong>{" "}
+                          / {Number(en.totalFee).toLocaleString()} ETB
                         </span>
                       </div>
 
-                      {en.certificateUrl && (
-                        <div>
-                          <a
-                            href={en.certificateUrl}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-bold hover:bg-blue-700"
+                      {en.startDate && (
+                        <p className="text-xs text-blue-700 font-semibold">
+                          📅 {isAm ? "የሚጀምርበት" : "Starts"}: {en.startDate}
+                        </p>
+                      )}
+
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedEnrollmentId(en.enrollmentId);
+                            setActiveTab("classroom");
+                          }}
+                          className="px-3 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-bold hover:bg-blue-700"
+                        >
+                          🏫 {isAm ? "መማሪያ ክፍል" : "Classroom"}
+                        </button>
+                        {en.certificateStatus === "issued" && (
+                          <Link
+                            href={`/courses/certificate/${en.enrollmentId}`}
+                            className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700"
                           >
-                            🏆{" "}
-                            {isAm
-                              ? "የሰርትፊኬት ፋይል ያውርዱ / ይመልከቱ"
-                              : "View / Download Certificate"}
-                          </a>
-                        </div>
-                      )}
-
-                      {en.schedule && (
-                        <p className="text-xs text-slate-600">
-                          📅 {isAm ? "መርሃ ግብር" : "Schedule"}: {en.schedule}
-                        </p>
-                      )}
-                      {en.notes && (
-                        <p className="text-xs text-slate-700 bg-white p-2.5 rounded-lg border border-sky-100">
-                          💬 {en.notes}
-                        </p>
-                      )}
+                            🏆 {isAm ? "ሰርትፊኬት" : "Certificate"}
+                          </Link>
+                        )}
+                      </div>
                     </div>
                   ))}
                 </div>
               )}
             </div>
-
-            <div className="bg-white rounded-2xl border border-sky-100 p-5 sm:p-6 shadow-2xs space-y-4">
-              <h2 className="text-lg font-extrabold text-blue-950">
-                📚 {isAm ? "ያሉ የትምህርት ኮርሶች" : "Available Courses"} (
-                {courses.length})
-              </h2>
-              <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                {courses.map((course) => (
-                  <div
-                    key={course.courseId || course.titleEn}
-                    className="rounded-xl border border-sky-100 p-4 flex flex-col justify-between hover:border-blue-400 transition"
-                  >
-                    <div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-2xl">{course.icon || "🎓"}</span>
-                        <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-sky-50 text-blue-800">
-                          {Number(course.fee || 0).toLocaleString()} ETB
-                        </span>
-                      </div>
-                      <h3 className="font-bold text-slate-900 mt-2">
-                        {isAm
-                          ? course.titleAm || course.titleEn
-                          : course.titleEn || course.titleAm}
-                      </h3>
-                      <p className="text-xs text-slate-600 mt-1 line-clamp-2">
-                        {isAm
-                          ? course.descriptionAm || course.descriptionEn
-                          : course.descriptionEn || course.descriptionAm}
-                      </p>
-                    </div>
-
-                    <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
-                      <span className="text-xs text-slate-500">
-                        ⏱{" "}
-                        {isAm
-                          ? course.durationAm || course.durationEn
-                          : course.durationEn || course.durationAm}
-                      </span>
-                      <Link
-                        href="/courses"
-                        className="text-xs font-bold text-blue-700 hover:underline"
-                      >
-                        {isAm ? "ተመዝገብ →" : "Enroll →"}
-                      </Link>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
           </div>
         )}
 
-        {/* TAB 3: INSTRUCTOR APPLICATION & 50% REVENUE DASHBOARD */}
-        {activeTab === "instructor" && (
-          <div className="bg-white rounded-2xl border border-sky-100 p-5 sm:p-6 shadow-2xs space-y-5">
-            {isApprovedInstructor ? (
-              <div className="space-y-5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <h2 className="text-lg font-extrabold text-blue-950">
-                      👨‍🏫{" "}
-                      {isAm
-                        ? "የአሰልጣኝ ዳሽቦርድ እና የገቢ ክትትል"
-                        : "Instructor Dashboard & Revenue Tracker"}
-                    </h2>
-                    <p className="text-xs text-slate-500">
-                      {is5050Instructor
-                        ? isAm
-                          ? "50% የገቢ ድርሻ (50/50 Revenue Share) — ከ 0 Birr ይጀምራል"
-                          : "50% Revenue Share (50/50) — Starts at 0 Birr"
-                        : "Internal Instructor"}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab("settings")}
-                    className="px-3.5 py-2 rounded-xl bg-sky-50 text-blue-800 border border-sky-200 text-xs font-bold"
-                  >
-                    🏦 {isAm ? "የባንክ አካውንት አስተካክል" : "Update Bank Account"}
-                  </button>
-                </div>
-
-                <div className="grid sm:grid-cols-3 gap-4 text-xs">
-                  <div className="p-4 rounded-2xl bg-sky-50/70 border border-sky-200">
-                    <span className="text-slate-500 block">
-                      {isAm
-                        ? "የአሁኑ ቀሪ ገቢ (50% Share)"
-                        : "Available Balance (50% Share)"}
-                    </span>
-                    <strong className="text-2xl font-extrabold text-blue-900">
-                      {availableBirr.toLocaleString()} Birr
-                    </strong>
-                  </div>
-                  <div className="p-4 rounded-2xl bg-sky-50/70 border border-sky-200">
-                    <span className="text-slate-500 block">
-                      {isAm ? "ጠቅላላ የተገኘ ገቢ" : "Total Earned Share"}
-                    </span>
-                    <strong className="text-2xl font-extrabold text-sky-800">
-                      {earnedBirr.toLocaleString()} Birr
-                    </strong>
-                  </div>
-                  <div className="p-4 rounded-2xl bg-sky-50/70 border border-sky-200">
-                    <span className="text-slate-500 block">
-                      {isAm ? "የተከፈለ / የወጣ" : "Paid / Withdrawn"}
-                    </span>
-                    <strong className="text-2xl font-extrabold text-slate-800">
-                      {withdrawnBirr.toLocaleString()} Birr
-                    </strong>
-                  </div>
-                </div>
-
-                <div className="text-xs text-slate-600">
-                  {isAm
-                    ? `የተመደቡ ሰልጣኞች: ${instructorStudents.length}`
-                    : `Assigned Students: ${instructorStudents.length}`}
-                </div>
-              </div>
+        {/* CLASSROOM */}
+        {activeTab === "classroom" && (
+          <div>
+            {activeEnrollment ? (
+              <StudentClassroomWorkspace
+                enrollment={activeEnrollment}
+                course={null}
+              />
             ) : (
-              <form
-                onSubmit={handleInstructorApplication}
-                className="max-w-2xl space-y-4 text-xs"
-              >
-                <div>
-                  <h2 className="text-lg font-extrabold text-blue-950">
-                    👨‍🏫{" "}
-                    {isAm
-                      ? "ከዚሁ ዳሽቦርድ ለአሰልጣኝነት ያመልክቱ"
-                      : "Apply to Become an Instructor"}
-                  </h2>
-                  <p className="text-slate-500 mt-0.5">
-                    {isAm
-                      ? "የ50% የገቢ ድርሻ መርጠው ሲመዘገቡ የገቢ ክትትል ዳሽቦርድዎ ከ 0 Birr ይጀምራል።"
-                      : "Select 50% revenue share to track your earnings starting at 0 Birr."}
-                  </p>
-                </div>
-
-                {instructorProfile && (
-                  <div className="p-3 rounded-xl bg-sky-50 border border-sky-200 text-blue-950 font-semibold">
-                    ⏳ {isAm ? "የማመልከቻ ሁኔታ" : "Application Status"}:{" "}
-                    <strong>{instructorProfile.status}</strong> ·{" "}
-                    <strong>{availableBirr.toLocaleString()} Birr</strong>
-                  </div>
-                )}
-
-                <div className="grid sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="font-semibold block mb-1">
-                      {isAm ? "ሙሉ ስም *" : "Full Name *"}
-                    </label>
-                    <input
-                      required
-                      value={applyForm.fullName}
-                      onChange={(e) =>
-                        setApplyForm({ ...applyForm, fullName: e.target.value })
-                      }
-                      className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
-                    />
-                  </div>
-                  <div>
-                    <label className="font-semibold block mb-1">
-                      {isAm ? "ስልክ ቁጥር *" : "Phone Number *"}
-                    </label>
-                    <input
-                      required
-                      value={applyForm.phone}
-                      onChange={(e) =>
-                        setApplyForm({ ...applyForm, phone: e.target.value })
-                      }
-                      className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
-                    />
-                  </div>
-                  <div>
-                    <label className="font-semibold block mb-1">
-                      {isAm ? "ስፔሻላይዜሽን / ሙያ *" : "Specialization *"}
-                    </label>
-                    <input
-                      required
-                      value={applyForm.specialization}
-                      onChange={(e) =>
-                        setApplyForm({
-                          ...applyForm,
-                          specialization: e.target.value,
-                        })
-                      }
-                      className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
-                    />
-                  </div>
-                  <div>
-                    <label className="font-semibold block mb-1">
-                      {isAm ? "የገቢ ድርሻ ምርጫ" : "Revenue Share Mode"}
-                    </label>
-                    <select
-                      value={applyForm.revenueShareMode}
-                      onChange={(e) =>
-                        setApplyForm({
-                          ...applyForm,
-                          revenueShareMode: e.target.value as any,
-                        })
-                      }
-                      className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm bg-white"
-                    >
-                      <option value="independent_50_50">
-                        50% የገቢ ድርሻ (50/50 Share — 0 Birr)
-                      </option>
-                      <option value="internal">
-                        {isAm ? "የተቋም አሰልጣኝ (Internal)" : "Internal"}
-                      </option>
-                    </select>
-                  </div>
-                </div>
-
-                <button
-                  type="submit"
-                  disabled={submittingInstructor}
-                  className="px-6 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold"
+              <div className="bg-white rounded-2xl border border-slate-200 p-12 text-center">
+                <p className="text-4xl mb-3">🏫</p>
+                <p className="text-sm text-slate-500 mb-4">
+                  {isAm ? "በመጀመሪያ በስልጠና ይመዝገቡ" : "Enroll in a course first"}
+                </p>
+                <Link
+                  href="/courses"
+                  className="inline-block px-5 py-2.5 rounded-xl bg-blue-600 text-white text-xs font-bold"
                 >
-                  {submittingInstructor
-                    ? isAm
-                      ? "በመላክ ላይ..."
-                      : "Submitting..."
-                    : isAm
-                    ? "📨 የአሰልጣኝነት ማመልከቻ አስገባ"
-                    : "📨 Submit Instructor Application"}
-                </button>
-              </form>
+                  🎓 {isAm ? "ወደ ኮርሶች" : "Browse Courses"}
+                </Link>
+              </div>
             )}
           </div>
         )}
 
-        {/* TAB 4: CLIENT NOTIFICATIONS ONLY */}
+        {/* INSTRUCTOR */}
+        {activeTab === "instructor" && isApprovedInstructor && (
+          <div className="space-y-4">
+            <InstructorEarnings />
+            <InstructorTeachingWorkspace
+              instructorId={instructor.instructorId}
+              instructorName={instructor.fullName}
+              courses={[]}
+              students={[]}
+            />
+          </div>
+        )}
+
+        {/* NOTIFICATIONS */}
         {activeTab === "notifications" && (
-          <div className="bg-white rounded-2xl border border-sky-100 p-5 sm:p-6 shadow-2xs space-y-4">
-            <h2 className="text-lg font-extrabold text-blue-950">
-              🔔{" "}
-              {isAm
-                ? "የክፍያ እና የአካውንት ማሳወቂያዎች"
-                : "Payment & Account Notifications"}
+          <div className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6">
+            <h2 className="text-lg font-extrabold text-slate-900 mb-4">
+              🔔 {isAm ? "ማሳወቂያዎች" : "Notifications"} ({notifications.length})
             </h2>
             {notifications.length === 0 ? (
               <p className="text-sm text-slate-500 py-8 text-center">
-                {isAm
-                  ? "በአሁኑ ሰዓት አዲስ ማሳወቂያ የለም።"
-                  : "No notifications at the moment."}
+                {isAm ? "ማሳወቂያ የለም" : "No notifications"}
               </p>
             ) : (
-              <div className="space-y-3">
+              <div className="space-y-2">
                 {notifications.map((n) => (
                   <div
                     key={n.id}
-                    className="rounded-xl border border-sky-100 p-4 bg-sky-50/40 space-y-1"
+                    className={`p-4 rounded-xl border transition ${
+                      !n.isRead
+                        ? "bg-sky-50/70 border-sky-300 shadow-sm"
+                        : "bg-white border-slate-200"
+                    }`}
                   >
-                    <div className="flex items-center justify-between gap-2">
-                      <h3 className="text-sm font-bold text-slate-900">
+                    <div className="flex items-start justify-between gap-2 mb-1">
+                      <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                        {!n.isRead && (
+                          <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse" />
+                        )}
                         {n.title}
                       </h3>
-                      {n.date && (
-                        <span className="text-[11px] text-slate-400">
-                          {n.date}
-                        </span>
+                      <span className="text-[10px] text-slate-400 whitespace-nowrap">
+                        {n.createdAt?.slice(0, 16).replace("T", " ")}
+                      </span>
+                    </div>
+                    <p className="text-xs text-slate-700">{n.message}</p>
+                    <div className="flex gap-2 mt-2">
+                      {!n.isRead && (
+                        <button
+                          type="button"
+                          onClick={() => markNotifRead(n.id)}
+                          className="text-[11px] font-bold text-sky-700 hover:underline"
+                        >
+                          ✓ {isAm ? "አንብቤዋለሁ" : "Mark read"}
+                        </button>
+                      )}
+                      {n.link && (
+                        <Link
+                          href={n.link}
+                          className="text-[11px] font-bold text-orange-600 hover:underline"
+                        >
+                          → {isAm ? "ይመልከቱ" : "View"}
+                        </Link>
                       )}
                     </div>
-                    <p className="text-xs text-slate-600">{n.body}</p>
                   </div>
                 ))}
               </div>
@@ -1070,108 +772,78 @@ export default function ClientDashboardClient({
           </div>
         )}
 
-        {/* TAB 5: SETTINGS (Profile Photo Upload, Address, Bank Name, Account Name & Account Number) */}
+        {/* SETTINGS */}
         {activeTab === "settings" && (
           <form
             onSubmit={handleSaveProfile}
-            className="bg-white rounded-2xl border border-sky-100 p-5 sm:p-6 shadow-2xs max-w-2xl space-y-5"
+            className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 max-w-3xl space-y-5"
           >
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
-                <h2 className="text-lg font-extrabold text-blue-950">
-                  ⚙️{" "}
-                  {isAm
-                    ? "ሴቲንግ፣ ፕሮፋይል እና የባንክ መረጃ"
-                    : "Settings, Profile & Bank Details"}
+                <h2 className="text-lg font-extrabold text-slate-900">
+                  ⚙️ {isAm ? "ሴቲንግ እና ፕሮፋይል" : "Settings & Profile"}
                 </h2>
                 <p className="text-xs text-slate-500 mt-0.5">
                   {isEditing
                     ? isAm
-                      ? "አሁን የኤዲት ሁነታ ክፍት ነው፤ መረጃዎን አዘምነው 'ለውጦችን አስቀምጥ' ይጫኑ።"
-                      : "Editing unlocked. Update your details and click Save Changes."
+                      ? "መረጃዎን ያስተካክሉ"
+                      : "Editing active"
                     : isAm
-                    ? "በስህተት እንዳይቀየር ተቆልፏል፤ ለማስተካከል 'Edit Profile' ይጫኑ።"
-                    : "Locked to prevent accidental changes. Click Edit Profile to modify."}
+                    ? "ለማስተካከል 'Edit' ይጫኑ"
+                    : "Click Edit to modify"}
                 </p>
               </div>
-
               {!isEditing ? (
                 <button
                   type="button"
-                  onClick={handleStartEditing}
-                  className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-2xs transition shrink-0"
+                  onClick={() => setIsEditing(true)}
+                  className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold"
                 >
-                  ✏️ {isAm ? "Edit Profile" : "Edit Profile"}
+                  ✏️ Edit Profile
                 </button>
               ) : (
                 <span className="px-3 py-1 rounded-full bg-sky-50 text-blue-800 border border-sky-200 text-xs font-bold">
-                  🔓 {isAm ? "Editing Active" : "Editing Active"}
+                  🔓 {isAm ? "ክፍት" : "Active"}
                 </span>
               )}
             </div>
 
-            {/* Profile Photo File Upload Card */}
-            <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4 p-4 rounded-2xl bg-sky-50/50 border border-sky-100">
+            {/* Photo */}
+            <div className="flex flex-wrap items-center gap-4 p-4 rounded-2xl bg-sky-50/50 border border-sky-100">
               <div className="w-20 h-20 rounded-2xl bg-sky-100 border border-sky-200 flex items-center justify-center overflow-hidden shrink-0">
                 {avatarUrl ? (
-                  <img
-                    src={avatarUrl}
-                    alt={fullName || "Profile"}
-                    className="w-full h-full object-cover"
-                  />
+                  <img src={avatarUrl} alt={fullName} className="w-full h-full object-cover" />
                 ) : (
-                  <span className="text-3xl font-extrabold text-blue-700">
-                    {initials}
-                  </span>
+                  <span className="text-3xl font-extrabold text-blue-700">{initials}</span>
                 )}
               </div>
-
-              <div className="flex-1 space-y-2">
+              <div className="flex-1 space-y-2 min-w-[200px]">
                 <p className="text-sm font-bold text-slate-900">
-                  {isAm ? "የፕሮፋይል ፎቶ Upload" : "Profile Photo Upload"}
+                  {isAm ? "የፕሮፋይል ፎቶ" : "Profile Photo"}
                 </p>
-                <p className="text-xs text-slate-500">
-                  {isAm
-                    ? "JPG, PNG, WEBP ወይም GIF (ከ 5MB ያነሰ)።"
-                    : "JPG, PNG, WEBP or GIF (max 5MB)."}
-                </p>
-                <div className="flex flex-wrap items-center gap-2 pt-1">
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    accept="image/jpeg,image/png,image/webp,image/gif"
-                    onChange={handleAvatarFileChange}
-                    disabled={!isEditing || uploadingAvatar || saving}
-                    className="hidden"
-                  />
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/*"
+                  onChange={handleAvatarFileChange}
+                  disabled={!isEditing || uploadingAvatar}
+                  className="hidden"
+                />
+                <div className="flex flex-wrap gap-2">
                   <button
                     type="button"
-                    disabled={!isEditing || uploadingAvatar || saving}
+                    disabled={!isEditing || uploadingAvatar}
                     onClick={() => fileInputRef.current?.click()}
-                    className={
-                      isEditing
-                        ? "px-3.5 py-2 rounded-xl bg-blue-600 text-white hover:bg-blue-700 text-xs font-bold transition disabled:opacity-50"
-                        : "px-3.5 py-2 rounded-xl bg-slate-200 text-slate-500 text-xs font-bold cursor-not-allowed"
-                    }
+                    className="px-3.5 py-2 rounded-xl bg-blue-600 text-white text-xs font-bold hover:bg-blue-700 disabled:opacity-50"
                   >
-                    {uploadingAvatar
-                      ? isAm
-                        ? "⏳ በመጫን ላይ..."
-                        : "⏳ Uploading..."
-                      : isAm
-                      ? "📷 ፎቶ ምረጥና Upload አድርግ"
-                      : "📷 Choose & Upload Photo"}
+                    {uploadingAvatar ? "⏳ Uploading..." : "📷 " + (isAm ? "ፎቶ ምረጥ" : "Choose Photo")}
                   </button>
                   {avatarUrl && (
                     <button
                       type="button"
-                      disabled={!isEditing || uploadingAvatar || saving}
+                      disabled={!isEditing}
                       onClick={() => setAvatarUrl("")}
-                      className={
-                        isEditing
-                          ? "px-3 py-2 rounded-xl border border-red-200 text-red-600 hover:bg-red-50 text-xs font-bold transition"
-                          : "px-3 py-2 rounded-xl border border-slate-200 text-slate-400 text-xs font-bold cursor-not-allowed"
-                      }
+                      className="px-3 py-2 rounded-xl border border-rose-200 text-rose-600 text-xs font-bold hover:bg-rose-50"
                     >
                       {isAm ? "አስወግድ" : "Remove"}
                     </button>
@@ -1180,9 +852,10 @@ export default function ClientDashboardClient({
               </div>
             </div>
 
+            {/* Personal Info */}
             <div className="grid sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
+                <label className="text-xs font-bold text-slate-700 block mb-1">
                   {isAm ? "ሙሉ ስም *" : "Full Name *"}
                 </label>
                 <input
@@ -1194,10 +867,9 @@ export default function ClientDashboardClient({
                   className={inputClass}
                 />
               </div>
-
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  {isAm ? "ስልክ ቁጥር *" : "Phone Number *"}
+                <label className="text-xs font-bold text-slate-700 block mb-1">
+                  {isAm ? "ስልክ *" : "Phone *"}
                 </label>
                 <input
                   type="tel"
@@ -1205,13 +877,11 @@ export default function ClientDashboardClient({
                   disabled={!isEditing || saving}
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
-                  placeholder="0912345678"
                   className={inputClass}
                 />
               </div>
-
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
+                <label className="text-xs font-bold text-slate-700 block mb-1">
                   {isAm ? "ከተማ" : "City"}
                 </label>
                 <input
@@ -1219,13 +889,11 @@ export default function ClientDashboardClient({
                   disabled={!isEditing || saving}
                   value={city}
                   onChange={(e) => setCity(e.target.value)}
-                  placeholder={isAm ? "አዲስ አበባ" : "Addis Ababa"}
                   className={inputClass}
                 />
               </div>
-
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
+                <label className="text-xs font-bold text-slate-700 block mb-1">
                   {isAm ? "አድራሻ" : "Address"}
                 </label>
                 <input
@@ -1233,82 +901,59 @@ export default function ClientDashboardClient({
                   disabled={!isEditing || saving}
                   value={address}
                   onChange={(e) => setAddress(e.target.value)}
-                  placeholder={
-                    isAm ? "ክፍለ ከተማ / ወረዳ / ቦታ" : "Sub-city / Woreda / Area"
-                  }
                   className={inputClass}
                 />
               </div>
             </div>
 
-            {/* Bank Details Registration & Update */}
-            <div className="p-4 rounded-2xl bg-sky-50/50 border border-sky-200 space-y-3">
-              <p className="text-xs font-bold text-blue-950">
-                🏦{" "}
-                {isAm
-                  ? "የባንክ መረጃ (Bank Name, Account Name & Account Number)"
-                  : "Bank Account Details"}
-              </p>
-              <div className="grid sm:grid-cols-3 gap-3">
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
-                    {isAm ? "የባንክ ስም" : "Bank Name"}
-                  </label>
-                  <input
-                    type="text"
-                    disabled={!isEditing || saving}
-                    value={bankName}
-                    onChange={(e) => setBankName(e.target.value)}
-                    placeholder="CBE / Telebirr / Dashen"
-                    className={inputClass}
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
-                    {isAm ? "የአካውንት ስም" : "Account Name"}
-                  </label>
-                  <input
-                    type="text"
-                    disabled={!isEditing || saving}
-                    value={accountName}
-                    onChange={(e) => setAccountName(e.target.value)}
-                    placeholder={isAm ? "የባንክ አካውንት ስም" : "Account Holder Name"}
-                    className={inputClass}
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
-                    {isAm ? "የአካውንት ቁጥር" : "Account Number"}
-                  </label>
-                  <input
-                    type="text"
-                    disabled={!isEditing || saving}
-                    value={accountNumber}
-                    onChange={(e) => setAccountNumber(e.target.value)}
-                    placeholder="1000..."
-                    className={inputClass}
-                  />
-                </div>
-              </div>
-            </div>
-
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
-                {isAm ? "አጭር መግለጫ / Bio" : "Short Bio / Note"}
+              <label className="text-xs font-bold text-slate-700 block mb-1">
+                {isAm ? "ስለ እኔ (Bio)" : "About Me"}
               </label>
               <textarea
                 rows={2}
                 disabled={!isEditing || saving}
                 value={about}
                 onChange={(e) => setAbout(e.target.value)}
-                placeholder={
-                  isAm
-                    ? "ስለ እርስዎ አጭር ማስታወሻ..."
-                    : "A short note about yourself..."
-                }
+                placeholder={isAm ? "ስለ ራስዎ..." : "About yourself..."}
                 className={inputClass}
               />
             </div>
+
+            {/* Bank Info — Only for Instructors */}
+            {isApprovedInstructor && (
+              <div className="p-4 rounded-2xl bg-orange-50/60 border border-orange-200 space-y-3">
+                <p className="text-sm font-bold text-orange-900">
+                  🏦 {isAm ? "የባንክ መረጃ (ለአሰልጣኞች)" : "Bank Info (Instructor)"}
+                </p>
+                <div className="grid sm:grid-cols-3 gap-3">
+                  <input
+                    type="text"
+                    disabled={!isEditing || saving}
+                    value={bankName}
+                    onChange={(e) => setBankName(e.target.value)}
+                    placeholder={isAm ? "የባንክ ስም" : "Bank Name"}
+                    className={inputClass}
+                  />
+                  <input
+                    type="text"
+                    disabled={!isEditing || saving}
+                    value={accountName}
+                    onChange={(e) => setAccountName(e.target.value)}
+                    placeholder={isAm ? "የአካውንት ስም" : "Account Name"}
+                    className={inputClass}
+                  />
+                  <input
+                    type="text"
+                    disabled={!isEditing || saving}
+                    value={accountNumber}
+                    onChange={(e) => setAccountNumber(e.target.value)}
+                    placeholder={isAm ? "የአካውንት ቁጥር" : "Account Number"}
+                    className={inputClass}
+                  />
+                </div>
+              </div>
+            )}
 
             {message && (
               <p className="text-xs font-bold text-blue-900 bg-sky-50 border border-sky-200 rounded-xl px-3.5 py-2.5">
@@ -1316,31 +961,23 @@ export default function ClientDashboardClient({
               </p>
             )}
 
-            <div className="flex flex-wrap items-center gap-3 pt-1">
+            <div className="flex flex-wrap gap-3 pt-1">
               <button
                 type="submit"
                 disabled={!isEditing || saving || uploadingAvatar}
-                className={
-                  isEditing
-                    ? "px-6 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold shadow-2xs transition disabled:opacity-50"
-                    : "px-6 py-2.5 rounded-xl bg-slate-200 text-slate-400 text-sm font-bold cursor-not-allowed"
-                }
+                className="px-6 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold shadow-sm transition disabled:opacity-50"
               >
-                {saving
-                  ? isAm
-                    ? "በማስቀመጥ ላይ..."
-                    : "Saving..."
-                  : isAm
-                  ? "ለውጦችን አስቀምጥ"
-                  : "Save Changes"}
+                {saving ? "⏳ Saving..." : "💾 " + (isAm ? "አስቀምጥ" : "Save Changes")}
               </button>
-
               {isEditing && (
                 <button
                   type="button"
-                  disabled={saving || uploadingAvatar}
-                  onClick={handleCancelEditing}
-                  className="px-4 py-2.5 rounded-xl border border-slate-300 text-slate-700 hover:bg-slate-50 text-xs font-bold transition"
+                  disabled={saving}
+                  onClick={() => {
+                    setIsEditing(false);
+                    setMessage("");
+                  }}
+                  className="px-4 py-2.5 rounded-xl border border-slate-300 text-slate-700 text-xs font-bold hover:bg-slate-50"
                 >
                   {isAm ? "ሰርዝ" : "Cancel"}
                 </button>
