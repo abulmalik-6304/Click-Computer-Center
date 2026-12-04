@@ -45,8 +45,7 @@ export default function LoginPage() {
         /* don't block login */
       }
 
-      // ✅ ወደ ሆምፔጅ (ዳሽቦርድ አይደለም)
-      router.push("/");
+      router.push("/admin/dashboard");
       router.refresh();
     } else {
       console.error("SignIn response error:", res);
