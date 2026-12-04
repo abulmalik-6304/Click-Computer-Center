@@ -5,6 +5,7 @@ export const WEB_COURSES_SHEET = "Web_Courses_TBL";
 export const ENROLLMENTS_SHEET = "Course_Enrollments_TBL";
 export const INSTRUCTORS_SHEET = "Course_Instructors_TBL";
 export const NOTIFICATIONS_SHEET = "Course_Notifications_TBL";
+export const WITHDRAWALS_SHEET = "Course_Withdrawals_TBL";
 
 export interface CourseLesson {
   id: string;
@@ -235,7 +236,7 @@ export async function getWebCourseById(id: string): Promise<WebCourse | null> {
   return courses.find((c) => c.id === id) || null;
 }
 
-// ✅ Sheet helpers (ሳይቀየሩ ተጠብቀዋል)
+// ✅ Sheet helpers
 export async function ensureWebCoursesSheet() {
   try {
     const sheet = await getSheet(WEB_COURSES_SHEET);
@@ -251,10 +252,24 @@ export async function ensureWebCoursesSheet() {
     const sheet = await doc.addSheet({
       title: WEB_COURSES_SHEET,
       headerValues: [
-        "Course_ID", "Title_Am", "Title_En", "Description_Am", "Description_En",
-        "Icon", "Duration_Am", "Duration_En", "Level_Am", "Level_En", "Fee",
-        "YouTube_Playlist_ID", "YouTube_Lessons_JSON", "Gradient",
-        "Highlights_Am", "Highlights_En", "Updated_At", "Status",
+        "Course_ID",
+        "Title_Am",
+        "Title_En",
+        "Description_Am",
+        "Description_En",
+        "Icon",
+        "Duration_Am",
+        "Duration_En",
+        "Level_Am",
+        "Level_En",
+        "Fee",
+        "YouTube_Playlist_ID",
+        "YouTube_Lessons_JSON",
+        "Gradient",
+        "Highlights_Am",
+        "Highlights_En",
+        "Updated_At",
+        "Status",
       ],
     });
     invalidateSheetCache();
@@ -270,15 +285,41 @@ export async function ensureEnrollmentsSheet() {
     const sheet = await doc.addSheet({
       title: ENROLLMENTS_SHEET,
       headerValues: [
-        "Enrollment_ID", "Customer_ID", "Student_Name", "Student_Name_Am",
-        "Email", "Phone", "Gender", "National_ID_Or_Code", "Photo_URL",
-        "Course_ID", "Course_Title", "Batch_ID", "Start_Date", "End_Date",
-        "Study_Mode", "Total_Fee", "Installment_1", "Installment_1_Date",
-        "Installment_2", "Installment_2_Date", "Paid_Amount",
-        "Remaining_Balance", "Payment_Status", "Enrollment_Status",
-        "Instructor_ID", "Score", "Grade", "Assessments_JSON",
-        "Instructor_Remark", "Certificate_ID", "Certificate_Status",
-        "Certificate_Issued_At", "Enrolled_Date", "Enrolled_At", "Updated_At",
+        "Enrollment_ID",
+        "Customer_ID",
+        "Student_Name",
+        "Student_Name_Am",
+        "Email",
+        "Phone",
+        "Gender",
+        "National_ID_Or_Code",
+        "Photo_URL",
+        "Course_ID",
+        "Course_Title",
+        "Batch_ID",
+        "Start_Date",
+        "End_Date",
+        "Study_Mode",
+        "Total_Fee",
+        "Installment_1",
+        "Installment_1_Date",
+        "Installment_2",
+        "Installment_2_Date",
+        "Paid_Amount",
+        "Remaining_Balance",
+        "Payment_Status",
+        "Enrollment_Status",
+        "Instructor_ID",
+        "Score",
+        "Grade",
+        "Assessments_JSON",
+        "Instructor_Remark",
+        "Certificate_ID",
+        "Certificate_Status",
+        "Certificate_Issued_At",
+        "Enrolled_Date",
+        "Enrolled_At",
+        "Updated_At",
       ],
     });
     invalidateSheetCache();
@@ -294,9 +335,46 @@ export async function ensureInstructorsSheet() {
     const sheet = await doc.addSheet({
       title: INSTRUCTORS_SHEET,
       headerValues: [
-        "Instructor_ID", "Full_Name", "Email", "Phone", "Password_Hash",
-        "Specialization", "Assigned_Course_IDs", "Assigned_Batch_IDs",
-        "Can_Grade", "Status", "Created_At", "Updated_At",
+        "Instructor_ID",
+        "Full_Name",
+        "Email",
+        "Phone",
+        "Password_Hash",
+        "Specialization",
+        "Assigned_Course_IDs",
+        "Assigned_Batch_IDs",
+        "Can_Grade",
+        "Status",
+        "Created_At",
+        "Updated_At",
+      ],
+    });
+    invalidateSheetCache();
+    return sheet;
+  }
+}
+
+export async function ensureWithdrawalsSheet() {
+  try {
+    return await getSheet(WITHDRAWALS_SHEET);
+  } catch {
+    const doc = await getDoc();
+    const sheet = await doc.addSheet({
+      title: WITHDRAWALS_SHEET,
+      headerValues: [
+        "Withdrawal_ID",
+        "Instructor_ID",
+        "Instructor_Name",
+        "Amount",
+        "Status",
+        "Admin_Note",
+        "Requested_At",
+        "Processed_At",
+        "Receipt_URL",
+        "Receipt_Number",
+        "Bank_Name",
+        "Account_Name",
+        "Account_Number",
       ],
     });
     invalidateSheetCache();
