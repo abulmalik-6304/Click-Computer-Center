@@ -8,6 +8,7 @@ import PublicNav from "@/components/public/PublicNav";
 import PublicFooter from "@/components/public/PublicFooter";
 import StudentClassroomWorkspace from "@/components/courses/StudentClassroomWorkspace";
 import InstructorTeachingWorkspace from "@/components/courses/InstructorTeachingWorkspace";
+import InstructorEarnings from "@/components/courses/InstructorEarnings";
 
 type Tab =
   | "overview"
@@ -559,6 +560,7 @@ export default function ClientDashboardPage() {
               {/* Instructor — አድሚን ፈቃድ ሰጥቶ ብቻ */}
               {tab === "instructor" && isRegisteredInstructor && (
                 <div className="space-y-6">
+                  <InstructorEarnings />
                   <InstructorTeachingWorkspace
                     instructorId={instructorProfile.instructorId}
                     instructorName={instructorProfile.fullName}
