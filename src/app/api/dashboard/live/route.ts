@@ -10,9 +10,96 @@ import {
   calculateTodaysExpensesTotal,
   calculateNetProfit,
 } from "@/lib/financial-engine";
+import {
+  ensureWebCoursesSheet,
+  ensureEnrollmentsSheet,
+  ensureInstructorsSheet,
+} from "@/lib/web-courses";
 
 export const revalidate = 0;
 export const dynamic = "force-dynamic";
+
+// ✅ አዲስ: የስልጠና ስታቲስቲክስ
+async function loadTrainingStats() {
+  try {
+    const courseSheet = await ensureWebCoursesSheet();
+    const courseRows = await courseSheet.getRows();
+    const courses = courseRows.map((r) => r.toObject() as any);
+
+    const instSheet = await ensureInstructorsSheet();
+    const instRows = await instSheet.getRows();
+    const instructors = instRows.map((r) => r.toObject() as any);
+
+    const enrSheet = await ensureEnrollmentsSheet();
+    const enrRows = await enrSheet.getRows();
+    const enrollments = enrRows.map((r) => r.toObject() as any);
+
+    const uniqueStudents = new Set(
+      enrollments
+        .map((e) => String(e.Email || "").toLowerCase().trim())
+        .filter(Boolean)
+    );
+
+    return {
+      courses: {
+        total: courses.length,
+        active: courses.filter(
+          (c) => String(c.Status || "active").toLowerCase() !== "archived"
+        ).length,
+      },
+      instructors: {
+        total: instructors.length,
+        active: instructors.filter((i) =>
+          ["active", "approved"].includes(String(i.Status || "").toLowerCase())
+        ).length,
+        pending: instructors.filter(
+          (i) => String(i.Status || "").toLowerCase() === "pending"
+        ).length,
+      },
+      students: {
+        total: uniqueStudents.size,
+        approved: enrollments.filter((e) =>
+          ["approved", "enrolled", "active"].includes(
+            String(e.Enrollment_Status || "").toLowerCase()
+          )
+        ).length,
+        pending: enrollments.filter(
+          (e) => String(e.Enrollment_Status || "").toLowerCase() === "pending"
+        ).length,
+      },
+      enrollments: {
+        total: enrollments.length,
+        approved: enrollments.filter((e) =>
+          ["approved", "enrolled", "active"].includes(
+            String(e.Enrollment_Status || "").toLowerCase()
+          )
+        ).length,
+        pending: enrollments.filter(
+          (e) => String(e.Enrollment_Status || "").toLowerCase() === "pending"
+        ).length,
+        completed: enrollments.filter(
+          (e) => String(e.Enrollment_Status || "").toLowerCase() === "completed"
+        ).length,
+      },
+      recentEnrollments: enrollments
+        .sort((a, b) =>
+          String(b.Enrolled_At || b.Enrolled_Date || "").localeCompare(
+            String(a.Enrolled_At || a.Enrolled_Date || "")
+          )
+        )
+        .slice(0, 5)
+        .map((e) => ({
+          enrollmentId: String(e.Enrollment_ID || ""),
+          studentName: String(e.Student_Name || ""),
+          courseTitle: String(e.Course_Title || ""),
+          enrollmentStatus: String(e.Enrollment_Status || "pending"),
+          enrolledDate: String(e.Enrolled_Date || e.Enrolled_At || "").slice(0, 10),
+        })),
+    };
+  } catch {
+    return null;
+  }
+}
 
 export async function GET() {
   const session = await getServerSession(authOptions);
@@ -45,6 +132,9 @@ export async function GET() {
 
     const annSheet = await getSheet("Announcements_TBL").catch(() => null);
     const annRows = annSheet ? await annSheet.getRows() : [];
+
+    // ✅ አዲስ: የስልጠና ስታቲስቲክስ
+    const trainingStats = await loadTrainingStats();
 
     // ─── Dates ───
     const today = new Date().toISOString().slice(0, 10);
@@ -163,9 +253,10 @@ export async function GET() {
       },
       trend7d,
       lowStock,
-      inventoryStats, // ✅ አዲስ
+      inventoryStats,
       recentSales,
       recentAnnouncements,
+      trainingStats, // ✅ አዲስ
     });
   } catch (e: any) {
     console.error("Live dashboard error:", e);
