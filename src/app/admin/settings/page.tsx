@@ -7,6 +7,7 @@ import SigninLogClient from "./SigninLogClient";
 import ManagerPermissions from "@/components/admin/settings/ManagerPermissions";
 import EmployeePermissions from "@/components/admin/settings/EmployeePermissions";
 import ProfitSharingSettings from "@/components/admin/settings/ProfitSharingSettings";
+import CourseSettings from "@/components/admin/settings/CourseSettings"; // ✅ አዲስ
 
 export const revalidate = 0;
 export const dynamic = "force-dynamic";
@@ -38,6 +39,11 @@ export default async function SettingsPage() {
           image: session.user.image ?? null,
         }}
       />
+
+      {/* ✅ Course Settings (Withdrawal Min + Revenue %) — Owner + Manager */}
+      {(isOwner || isManager) && (
+        <CourseSettings key={`course-settings-${pageKey}`} />
+      )}
 
       {/* ✅ Manager Permissions — Owner ብቻ */}
       {isOwner && <ManagerPermissions key={`perms-${pageKey}`} />}
