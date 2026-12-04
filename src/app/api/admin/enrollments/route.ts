@@ -5,11 +5,12 @@ import { authOptions } from "@/lib/auth";
 import { normalizeRole } from "@/lib/roles";
 import {
   ENROLLMENTS_SHEET,
+  INSTRUCTORS_SHEET,
   ensureEnrollmentsSheet,
   ensureInstructorsSheet,
 } from "@/lib/web-courses";
 import { invalidateSheetCache } from "@/lib/google-sheets";
-import { notifyEnrollment, notifyCourseMessage } from "@/lib/notifications"; // ✅ አዲስ
+import { notifyEnrollment, notifyCourseMessage } from "@/lib/notifications";
 
 export const dynamic = "force-dynamic";
 
@@ -69,6 +70,77 @@ async function resolveAccess(session: any) {
   };
 }
 
+// ═══════════════════════════════════════════════════════════════
+// ✅ የአሰልጣኝ ድርሻ ስሌት (ወሳኝ!)
+// ═══════════════════════════════════════════════════════════════
+async function creditInstructorShare(
+  enrollmentRow: any
+): Promise<{ ok: boolean; share?: number; error?: string }> {
+  try {
+    const selectedInstructorId =
+      String(enrollmentRow.get("Selected_Instructor_ID") || "").trim() ||
+      String(enrollmentRow.get("Instructor_ID") || "").trim();
+
+    if (!selectedInstructorId) {
+      return { ok: false, error: "No instructor assigned" };
+    }
+
+    const paidAmount = Number(enrollmentRow.get("Paid_Amount") || 0);
+    if (paidAmount <= 0) {
+      return { ok: false, error: "No payment to share" };
+    }
+
+    // ✅ ቀድሞ ድርሻ ከተመዘገበ አይድገም
+    const alreadyEarned = Number(
+      enrollmentRow.get("Instructor_Share_Earned") || 0
+    );
+    if (alreadyEarned > 0) {
+      return { ok: true, share: alreadyEarned };
+    }
+
+    // ✅ የአሰልጣኙን % አምጣ
+    const instSheet = await ensureInstructorsSheet();
+    const instRows = await instSheet.getRows();
+    const instRow = instRows.find(
+      (r) => String(r.get("Instructor_ID")) === selectedInstructorId
+    );
+    if (!instRow) {
+      return { ok: false, error: "Instructor not found" };
+    }
+
+    const mode = String(
+      instRow.get("Revenue_Share_Mode") || "internal"
+    ).toLowerCase();
+
+    // ✅ internal → ድርሻ የለም
+    if (mode !== "independent_50_50") {
+      return { ok: true, share: 0 };
+    }
+
+    // ✅ የ % መጠን (ነባሪ 50)
+    const pct = Math.max(
+      0,
+      Math.min(100, Number(instRow.get("Revenue_Share_Percent") || 50))
+    );
+
+    const share = Math.round((paidAmount * pct) / 100);
+
+    // ✅ 1. Enrollment ላይ መዝግብ
+    enrollmentRow.set("Instructor_Share_Earned", String(share));
+
+    // ✅ 2. ወደ አሰልጣኙ ሂሳብ ጨምር
+    const currentEarned = Number(instRow.get("Balance_Earned") || 0);
+    instRow.set("Balance_Earned", String(currentEarned + share));
+    instRow.set("Updated_At", new Date().toISOString());
+    await instRow.save();
+    invalidateSheetCache(INSTRUCTORS_SHEET);
+
+    return { ok: true, share };
+  } catch (e: any) {
+    return { ok: false, error: e.message };
+  }
+}
+
 // ✅ GET (እንደቀድሞው)
 export async function GET() {
   const session = await getServerSession(authOptions);
@@ -108,8 +180,13 @@ export async function GET() {
         paidAmount: Number(o.Paid_Amount || 0),
         remainingBalance: Number(o.Remaining_Balance || 0),
         paymentStatus: String(o.Payment_Status || "unpaid"),
+        paymentMethod: String(o.Payment_Method || ""),
+        transactionRef: String(o.Transaction_Ref || ""),
+        receiptUrl: String(o.Receipt_URL || ""),
         enrollmentStatus: String(o.Enrollment_Status || "pending"),
         instructorId: String(o.Instructor_ID || ""),
+        selectedInstructorId: String(o.Selected_Instructor_ID || ""),
+        instructorShareEarned: Number(o.Instructor_Share_Earned || 0),
         score: String(o.Score || ""),
         grade: String(o.Grade || ""),
         assessmentsJson: String(o.Assessments_JSON || "[]"),
@@ -129,7 +206,8 @@ export async function GET() {
         (e) =>
           allowedCourses.has(e.courseId) ||
           (e.batchId && allowedBatches.has(e.batchId)) ||
-          e.instructorId === access.instructor?.id
+          e.instructorId === access.instructor?.id ||
+          e.selectedInstructorId === access.instructor?.id
       );
     }
 
@@ -142,7 +220,7 @@ export async function GET() {
   }
 }
 
-// ✅ PUT (አውቶማቲክ ማሳወቂያ ተጨምሯል)
+// ✅ PUT (አውቶማቲክ ማሳወቂያ + የአሰልጣኝ ድርሻ ስሌት)
 export async function PUT(req: NextRequest) {
   const session = await getServerSession(authOptions);
   if (!session)
@@ -213,7 +291,6 @@ export async function PUT(req: NextRequest) {
 
       invalidateSheetCache(ENROLLMENTS_SHEET);
 
-      // ✅ ለሁሉም ተማሪዎች ማሳወቂያ ላክ
       const courseTitle = rows
         .map((r) => r.toObject() as any)
         .find((o) => String(o.Course_ID || "").trim() === courseId)?.Course_Title || "";
@@ -295,7 +372,9 @@ export async function PUT(req: NextRequest) {
       }
       const courseId = String(row.get("Course_ID") || "");
       const batchId = String(row.get("Batch_ID") || "");
-      const assignedInstId = String(row.get("Instructor_ID") || "");
+      const assignedInstId =
+        String(row.get("Instructor_ID") || "") ||
+        String(row.get("Selected_Instructor_ID") || "");
       const hasAccessToRow =
         access.instructor.assignedCourseIds.includes(courseId) ||
         (batchId && access.instructor.assignedBatchIds.includes(batchId)) ||
@@ -343,6 +422,8 @@ export async function PUT(req: NextRequest) {
     if (body.enrolledDate !== undefined) row.set("Enrolled_Date", body.enrolledDate);
     if (body.studyMode !== undefined) row.set("Study_Mode", body.studyMode);
     if (body.instructorId !== undefined) row.set("Instructor_ID", body.instructorId);
+    if (body.selectedInstructorId !== undefined)
+      row.set("Selected_Instructor_ID", body.selectedInstructorId);
 
     // 💳 ክፍያ ስሌት
     const totalFee =
@@ -410,17 +491,36 @@ export async function PUT(req: NextRequest) {
       }
     }
 
-    // ✅ የምዝገባ ሁኔታ (አውቶማቲክ ማሳወቂያ)
+    // ✅ የምዝገባ ሁኔታ
     let newStatus = prevStatus;
     if (body.enrollmentStatus !== undefined) {
       newStatus = String(body.enrollmentStatus).toLowerCase();
       row.set("Enrollment_Status", body.enrollmentStatus);
+    } else if (paidAmount > 0 && prevStatus === "pending") {
+      // ✅ ክፍያ ካለ በራስ-ሰር approve
+      newStatus = "approved";
+      row.set("Enrollment_Status", "approved");
+    }
 
-      // ሁኔታ ወደ approved ከተቀየረ → ማሳወቂያ
+    // ✅ ወሳኝ ማስተካከያ: ሁኔታ ወደ approved ከተቀየረ → የአሰልጣኝ ድርሻ ስላ
+    let shareCredited = 0;
+    if (
+      newStatus === "approved" ||
+      newStatus === "enrolled" ||
+      newStatus === "active"
+    ) {
+      const creditResult = await creditInstructorShare(row);
+      if (creditResult.ok && creditResult.share) {
+        shareCredited = creditResult.share;
+      }
+    }
+
+    // ✅ ማሳወቂያ ላክ
+    if (studentEmail && prevStatus !== newStatus) {
       if (
-        studentEmail &&
-        prevStatus !== newStatus &&
-        (newStatus === "approved" || newStatus === "enrolled" || newStatus === "active")
+        newStatus === "approved" ||
+        newStatus === "enrolled" ||
+        newStatus === "active"
       ) {
         await notifyEnrollment({
           studentEmail,
@@ -428,29 +528,12 @@ export async function PUT(req: NextRequest) {
           enrollmentId,
           status: "approved",
         });
-      } else if (
-        studentEmail &&
-        prevStatus !== newStatus &&
-        newStatus === "pending"
-      ) {
+      } else if (newStatus === "pending") {
         await notifyEnrollment({
           studentEmail,
           courseTitle: courseTitle || "ኮርስ",
           enrollmentId,
           status: "pending",
-        });
-      }
-    } else if (
-      paidAmount > 0 &&
-      prevStatus === "pending"
-    ) {
-      row.set("Enrollment_Status", "approved");
-      if (studentEmail) {
-        await notifyEnrollment({
-          studentEmail,
-          courseTitle: courseTitle || "ኮርስ",
-          enrollmentId,
-          status: "approved",
         });
       }
     }
@@ -463,7 +546,10 @@ export async function PUT(req: NextRequest) {
     await row.save();
     invalidateSheetCache(ENROLLMENTS_SHEET);
 
-    return NextResponse.json({ ok: true });
+    return NextResponse.json({
+      ok: true,
+      shareCredited,
+    });
   } catch (e: any) {
     return NextResponse.json({ error: e.message }, { status: 500 });
   }
