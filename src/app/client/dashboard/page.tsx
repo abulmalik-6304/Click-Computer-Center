@@ -1,785 +1,201 @@
 // src/app/client/dashboard/page.tsx
-"use client";
+import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
+import { getSheet } from "@/lib/google-sheets";
+import {
+  ensureEnrollmentsSheet,
+  ensureInstructorsSheet,
+} from "@/lib/web-courses";
+import {
+  CLIENT_COOKIE_NAME,
+  verifyClientSession,
+} from "@/lib/client-auth";
+import {
+  getUserNotifications,
+} from "@/lib/notifications";
+import ClientDashboardClient from "./ClientDashboardClient";
 
-import { useEffect, useState } from "react";
-import Link from "next/link";
-import { LanguageProvider } from "@/components/public/LanguageProvider";
-import PublicNav from "@/components/public/PublicNav";
-import PublicFooter from "@/components/public/PublicFooter";
-import StudentClassroomWorkspace from "@/components/courses/StudentClassroomWorkspace";
-import InstructorTeachingWorkspace from "@/components/courses/InstructorTeachingWorkspace";
-import InstructorEarnings from "@/components/courses/InstructorEarnings";
+export const dynamic = "force-dynamic";
 
-type Tab =
-  | "overview"
-  | "orders"
-  | "digital"
-  | "training"
-  | "classroom"
-  | "instructor"
-  | "messages"
-  | "settings";
+async function resolveClientEmail(): Promise<string> {
+  const cookieStore = await cookies();
+  const sessionCookie = cookieStore.get(CLIENT_COOKIE_NAME)?.value || "";
+  const authFlag = cookieStore.get("client_auth")?.value || "";
+  const emailCookie = cookieStore.get("client_email")?.value || "";
 
-interface AppNotification {
-  id: string;
-  title: string;
-  titleEn: string;
-  message: string;
-  messageEn: string;
-  isRead: boolean;
-  link?: string;
-  createdAt: string;
-  type: string;
+  if (sessionCookie) {
+    const session = verifyClientSession(sessionCookie);
+    if (session?.email) return session.email.toLowerCase().trim();
+  }
+  if (authFlag === "true" && emailCookie) {
+    return emailCookie.toLowerCase().trim();
+  }
+  return "";
 }
 
-export default function ClientDashboardPage() {
-  const [loading, setLoading] = useState(true);
-  const [client, setClient] = useState<any>(null);
-  const [orders, setOrders] = useState<any[]>([]);
-  const [digitalOrders, setDigitalOrders] = useState<any[]>([]);
-  const [enrollments, setEnrollments] = useState<any[]>([]);
-  const [courses, setCourses] = useState<any[]>([]);
-  const [notifications, setNotifications] = useState<AppNotification[]>([]);
-  const [unreadCount, setUnreadCount] = useState(0);
-  const [instructorProfile, setInstructorProfile] = useState<any>(null);
-  const [instructorStudents, setInstructorStudents] = useState<any[]>([]);
+async function loadDashboardData() {
+  const email = await resolveClientEmail();
+  if (!email) {
+    return { authenticated: false };
+  }
 
-  const [tab, setTab] = useState<Tab>("overview");
-  const [selectedEnrollmentId, setSelectedEnrollmentId] = useState<string>("");
-
-  const [settingsForm, setSettingsForm] = useState({
-    fullName: "",
-    phone: "",
-    city: "",
-    address: "",
-    photoUrl: "",
-    bankName: "",
-    accountName: "",
-    accountNumber: "",
-  });
-  const [uploadingPhoto, setUploadingPhoto] = useState(false);
-  const [savingSettings, setSavingSettings] = useState(false);
-  const [notice, setNotice] = useState("");
-
-  // ✅ አሰልጣኝነት — አድሚን ፈቃድ ሰጥቶ ብቻ ይታያል
-  const isRegisteredInstructor =
-    instructorProfile &&
-    ["active", "approved"].includes(
-      String(instructorProfile.status || "").toLowerCase()
+  // ✅ 1. ደንበኛ መረጃ
+  let customer: any = null;
+  try {
+    const webSheet = await getSheet("Web_Customers_TBL");
+    const webRows = await webSheet.getRows();
+    const webRow = webRows.find(
+      (r) => String(r.get("Email") || "").toLowerCase().trim() === email
     );
-
-  async function loadAllDashboardData() {
-    setLoading(true);
-    try {
-      const [accRes, crsRes, instRes, notifRes] = await Promise.all([
-        fetch("/api/client/account", { cache: "no-store" }),
-        fetch("/api/courses", { cache: "no-store" }),
-        fetch("/api/courses/instructor-portal", { cache: "no-store" }),
-        fetch("/api/notifications", { cache: "no-store" }),
-      ]);
-
-      const accData = await accRes.json();
-      const crsData = await crsRes.json();
-
-      const resolvedClient = accData?.client || {
-        fullName: "Customer",
-        email: "",
-        phone: "",
-        photoUrl: "",
+    if (webRow) {
+      const o = webRow.toObject() as any;
+      customer = {
+        customerId: String(o.Customer_ID || ""),
+        fullName: String(o.Full_Name || ""),
+        email: String(o.Email || email),
+        phone: String(o.Phone || ""),
+        city: String(o.City || ""),
+        address: String(o.Address || ""),
+        avatarUrl: String(o.Avatar_URL || ""),
+        about: String(o.About || ""),
+        bankName: String(o.Bank_Name || ""),
+        accountName: String(o.Account_Name || ""),
+        accountNumber: String(o.Account_Number || ""),
       };
-      setClient(resolvedClient);
-
-      setSettingsForm({
-        fullName: resolvedClient.fullName || "",
-        phone: resolvedClient.phone || "",
-        city: resolvedClient.city || "",
-        address: resolvedClient.address || "",
-        photoUrl: resolvedClient.photoUrl || "",
-        bankName: resolvedClient.bankName || "",
-        accountName: resolvedClient.accountName || resolvedClient.fullName || "",
-        accountNumber: resolvedClient.accountNumber || "",
-      });
-
-      setOrders(Array.isArray(accData?.orders) ? accData.orders : []);
-      setDigitalOrders(
-        Array.isArray(accData?.digitalOrders) ? accData.digitalOrders : []
-      );
-
-      const enrList = Array.isArray(accData?.enrollments)
-        ? accData.enrollments
-        : [];
-      setEnrollments(enrList);
-      if (enrList[0]?.enrollmentId && !selectedEnrollmentId) {
-        setSelectedEnrollmentId(enrList[0].enrollmentId);
-      }
-
-      if (Array.isArray(crsData?.courses)) setCourses(crsData.courses);
-
-      // ✅ አሰልጣኝ ዳታ — አድሚን ፈቃድ ሰጥቶ ብቻ ይመጣል
-      if (instRes.ok) {
-        const instData = await instRes.json();
-        if (
-          instData?.ok &&
-          instData?.instructor &&
-          ["active", "approved"].includes(
-            String(instData.instructor.status || "").toLowerCase()
-          )
-        ) {
-          setInstructorProfile(instData.instructor);
-          setInstructorStudents(
-            Array.isArray(instData.students) ? instData.students : []
-          );
-        } else {
-          setInstructorProfile(null);
-          setInstructorStudents([]);
-        }
-      }
-
-      if (notifRes.ok) {
-        const notifData = await notifRes.json();
-        setNotifications(
-          Array.isArray(notifData.notifications) ? notifData.notifications : []
-        );
-        setUnreadCount(Number(notifData.unreadCount || 0));
-      }
-    } catch {}
-    setLoading(false);
-  }
-
-  useEffect(() => {
-    loadAllDashboardData();
-  }, []);
-
-  async function handlePhotoUpload(file: File | undefined) {
-    if (!file) return;
-    setUploadingPhoto(true);
-    setNotice("");
-    try {
-      const fd = new FormData();
-      fd.append("file", file);
-      fd.append("folder", "click-computer/profiles");
-      const res = await fetch("/api/upload", { method: "POST", body: fd });
-      const data = await res.json();
-      if (res.ok && (data.url || data.secure_url)) {
-        const uploadedUrl = data.url || data.secure_url;
-        setSettingsForm((prev) => ({ ...prev, photoUrl: uploadedUrl }));
-        setNotice("✅ ፕሮፋይል ፎቶ በስኬት ተጭኗል! አሁን 'አስቀምጥ' ይጫኑ።");
-      } else {
-        setNotice(`❌ ${data.error || "ፎቶ መጫን አልተሳካም"}`);
-      }
-    } catch (err: any) {
-      setNotice(`❌ ${err.message || "Upload error"}`);
-    } finally {
-      setUploadingPhoto(false);
     }
+  } catch {}
+
+  if (!customer) {
+    return { authenticated: false };
   }
 
-  async function handleSaveSettings(e: React.FormEvent) {
-    e.preventDefault();
-    setSavingSettings(true);
-    setNotice("");
-    try {
-      const res = await fetch("/api/client/account", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(settingsForm),
-      });
-      const data = await res.json();
-      if (res.ok && data.ok) {
-        setNotice("✅ የፕሮፋይል መረጃ በስኬት ተቀምጧል!");
-        await loadAllDashboardData();
-      } else {
-        setNotice(`❌ ${data.error || "ማስቀመጥ አልተሳካም"}`);
-      }
-    } finally {
-      setSavingSettings(false);
-    }
-  }
+  // ✅ 2. Enrollments
+  let enrollments: any[] = [];
+  try {
+    const enrSheet = await ensureEnrollmentsSheet();
+    const enrRows = await enrSheet.getRows();
+    enrollments = enrRows
+      .map((r) => r.toObject() as any)
+      .filter((o) => String(o.Email || "").toLowerCase().trim() === email)
+      .map((o) => ({
+        enrollmentId: String(o.Enrollment_ID || ""),
+        courseId: String(o.Course_ID || ""),
+        courseTitle: String(o.Course_Title || ""),
+        batchId: String(o.Batch_ID || ""),
+        startDate: String(o.Start_Date || ""),
+        endDate: String(o.End_Date || ""),
+        totalFee: Number(o.Total_Fee || 0),
+        paidAmount: Number(o.Paid_Amount || 0),
+        remainingBalance: Number(o.Remaining_Balance || 0),
+        paymentStatus: String(o.Payment_Status || "unpaid"),
+        enrollmentStatus: String(o.Enrollment_Status || "pending"),
+        instructorRemark: String(o.Instructor_Remark || ""),
+        certificateStatus: String(o.Certificate_Status || "pending"),
+        score: String(o.Score || ""),
+        grade: String(o.Grade || ""),
+        enrolledDate: String(o.Enrolled_At || "").slice(0, 10),
+      }));
+  } catch {}
 
-  async function markNotifRead(id: string) {
-    await fetch("/api/notifications", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "mark_read", id }),
-    });
-    setNotifications((prev) =>
-      prev.map((n) => (n.id === id ? { ...n, isRead: true } : n))
+  // ✅ 3. አሰልጣኝነት
+  let instructor: any = null;
+  let isInstructor = false;
+  try {
+    const instSheet = await ensureInstructorsSheet();
+    const instRows = await instSheet.getRows();
+    const instRow = instRows.find(
+      (r) => String(r.get("Email") || "").toLowerCase().trim() === email
     );
-    setUnreadCount((c) => Math.max(0, c - 1));
+    if (instRow) {
+      const o = instRow.toObject() as any;
+      const status = String(o.Status || "").toLowerCase().trim();
+      if (status === "active" || status === "approved") {
+        isInstructor = true;
+        instructor = {
+          instructorId: String(o.Instructor_ID || ""),
+          fullName: String(o.Full_Name || ""),
+          email: String(o.Email || ""),
+          phone: String(o.Phone || ""),
+          specialization: String(o.Specialization || ""),
+          assignedCourseIds: String(o.Assigned_Course_IDs || "")
+            .split(",")
+            .map((s) => s.trim())
+            .filter(Boolean),
+          canGrade: String(o.Can_Grade || "TRUE").toUpperCase() === "TRUE",
+          status,
+          revenueShareMode: String(o.Revenue_Share_Mode || "internal"),
+          balanceEarned: Number(o.Balance_Earned || 0),
+          balanceWithdrawn: Number(o.Balance_Withdrawn || 0),
+          pendingWithdrawal: Number(o.Pending_Withdrawal_Amount || 0),
+          bankName: String(o.Bank_Name || customer.bankName || ""),
+          accountName: String(o.Account_Name || customer.accountName || ""),
+          accountNumber: String(o.Account_Number || customer.accountNumber || ""),
+        };
+      }
+    }
+  } catch {}
+
+  // ✅ 4. Orders (ዲጂታል እና ፊዚካል ሁለቱም)
+  let orders: any[] = [];
+  try {
+    const dOrdSheet = await getSheet("Digital_Orders_TBL").catch(() => null);
+    if (dOrdSheet) {
+      const rows = await dOrdSheet.getRows();
+      orders = rows
+        .map((r) => r.toObject() as any)
+        .filter(
+          (o) =>
+            String(o.Customer_Email || "").toLowerCase().trim() === email
+        )
+        .map((o) => ({
+          id: String(o.Order_ID || ""),
+          productId: String(o.Product_ID || ""),
+          productTitle: String(o.Product_Title || ""),
+          price: Number(o.Price || 0),
+          paymentMethod: String(o.Payment_Method || ""),
+          paymentReference: String(o.Payment_Reference || ""),
+          status: String(o.Status || "pending"),
+          notes: String(o.Notes || ""),
+          createdAt: String(o.Created_At || ""),
+          downloadToken: String(o.Download_Token || ""),
+          downloadCount: Number(o.Download_Count || 0),
+          downloadLimit: Number(o.Download_Limit || 0),
+        }));
+    }
+  } catch {}
+
+  // ✅ 5. Notifications
+  let notifications: any[] = [];
+  try {
+    notifications = await getUserNotifications(email, 30);
+  } catch {}
+
+  return {
+    authenticated: true,
+    customer,
+    enrollments,
+    orders,
+    instructor,
+    isInstructor,
+    notifications,
+  };
+}
+
+export default async function ClientDashboardPage() {
+  const data = await loadDashboardData();
+
+  if (!data.authenticated) {
+    redirect("/client/login");
   }
-
-  const activeEnrollment =
-    enrollments.find((e) => e.enrollmentId === selectedEnrollmentId) ||
-    enrollments[0] ||
-    null;
-  const activeCourse = activeEnrollment
-    ? courses.find((c) => c.id === activeEnrollment.courseId) || null
-    : null;
-
-  const instructorCourses = instructorProfile
-    ? courses.filter((c) =>
-        (instructorProfile.assignedCourseIds || []).includes(c.id)
-      )
-    : [];
-
-  // ✅ የሚታዩ ታቦች (በሚና መሠረት)
-  const visibleTabs: { key: Tab; label: string; badge?: number }[] = [
-    { key: "overview", label: "📊 አጠቃላይ እይታ" },
-    { key: "orders", label: `📦 የፊዚካል ኦርደር (${orders.length})` },
-    { key: "digital", label: `⚡ ዲጂታል ግዥ (${digitalOrders.length})` },
-    { key: "training", label: `🎓 ስልጠና (${enrollments.length})` },
-    { key: "classroom", label: "🏫 የመማሪያ ክፍል" },
-  ];
-
-  if (isRegisteredInstructor) {
-    visibleTabs.push({
-      key: "instructor",
-      label: "👨‍🏫 የአሰልጣኝ ክፍል",
-    });
-  }
-
-  visibleTabs.push(
-    {
-      key: "messages",
-      label: `✉️ መልዕክቶች${unreadCount > 0 ? ` (${unreadCount})` : ""}`,
-      badge: unreadCount,
-    },
-    { key: "settings", label: "⚙️ ሴቲንግ" }
-  );
 
   return (
-    <LanguageProvider>
-      <div className="bg-slate-50 text-slate-900 min-h-screen">
-        <PublicNav />
-
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 py-6 space-y-6">
-          {loading ? (
-            <div className="bg-white rounded-2xl border border-sky-100 p-8 text-sm text-slate-500">
-              ዳሽቦርድ በመጫን ላይ...
-            </div>
-          ) : (
-            <>
-              {/* Hero */}
-              <div className="rounded-2xl bg-gradient-to-r from-blue-900 via-blue-800 to-sky-700 text-white p-5 sm:p-6 shadow-sm flex flex-wrap items-center justify-between gap-4">
-                <div className="flex items-center gap-4">
-                  {settingsForm.photoUrl ? (
-                    <img
-                      src={settingsForm.photoUrl}
-                      alt={client?.fullName || "User"}
-                      className="w-14 h-14 rounded-full object-cover border-2 border-sky-300"
-                    />
-                  ) : (
-                    <div className="w-14 h-14 rounded-full bg-sky-500 text-white font-extrabold text-xl flex items-center justify-center border-2 border-sky-200">
-                      {(client?.fullName || "C")[0]}
-                    </div>
-                  )}
-                  <div>
-                    <p className="text-[11px] font-bold text-sky-200 uppercase tracking-wider">
-                      Click Computer Center · Dashboard
-                    </p>
-                    <h1 className="text-xl sm:text-2xl font-bold mt-0.5 flex items-center gap-2">
-                      {client?.fullName || "ደንበኛ"}
-                      {isRegisteredInstructor && (
-                        <span className="text-[10px] px-2 py-0.5 rounded-full bg-orange-500 text-white font-bold">
-                          👨‍🏫 አሰልጣኝ
-                        </span>
-                      )}
-                    </h1>
-                    <p className="text-xs text-sky-100 mt-0.5">
-                      {client?.email || ""}
-                      {client?.phone ? ` · ${client.phone}` : ""}
-                    </p>
-                  </div>
-                </div>
-
-                <div className="flex flex-wrap gap-2 text-xs">
-                  <Link
-                    href="/courses"
-                    className="px-4 py-2.5 rounded-xl bg-white text-blue-900 hover:bg-sky-50 font-extrabold shadow-2xs"
-                  >
-                    🎓 በኮርስ ይመዝገቡ
-                  </Link>
-                  <Link
-                    href="/store"
-                    className="px-4 py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-white font-bold"
-                  >
-                    🛍️ ዕቃ ይግዙ
-                  </Link>
-                </div>
-              </div>
-
-              {notice && (
-                <div className="p-3.5 rounded-xl bg-blue-950 text-white text-xs font-semibold border border-sky-400/40">
-                  {notice}
-                </div>
-              )}
-
-              {/* Tabs */}
-              <div className="flex flex-wrap gap-2 border-b border-sky-100 pb-3 text-xs font-bold">
-                {visibleTabs.map((t) => (
-                  <button
-                    key={t.key}
-                    type="button"
-                    onClick={() => setTab(t.key)}
-                    className={`px-3.5 py-2 rounded-xl relative ${
-                      tab === t.key
-                        ? "bg-blue-600 text-white"
-                        : "bg-white text-slate-700 border border-slate-200"
-                    }`}
-                  >
-                    {t.label}
-                    {t.badge && t.badge > 0 ? (
-                      <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center border-2 border-white">
-                        {t.badge > 9 ? "9+" : t.badge}
-                      </span>
-                    ) : null}
-                  </button>
-                ))}
-              </div>
-
-              {/* Overview */}
-              {tab === "overview" && (
-                <div className="space-y-4">
-                  <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
-                    <div className="bg-white rounded-2xl border border-sky-100 p-4">
-                      <p className="text-slate-500">የፊዚካል ኦርደር</p>
-                      <p className="text-2xl font-extrabold text-blue-900 mt-1">
-                        {orders.length}
-                      </p>
-                    </div>
-                    <div className="bg-white rounded-2xl border border-sky-100 p-4">
-                      <p className="text-slate-500">የዲጂታል ግዥ</p>
-                      <p className="text-2xl font-extrabold text-sky-700 mt-1">
-                        {digitalOrders.length}
-                      </p>
-                    </div>
-                    <div className="bg-white rounded-2xl border border-sky-100 p-4">
-                      <p className="text-slate-500">የስልጠና ምዝገባ</p>
-                      <p className="text-2xl font-extrabold text-blue-900 mt-1">
-                        {enrollments.length}
-                      </p>
-                    </div>
-                    <div className="bg-white rounded-2xl border border-sky-100 p-4">
-                      <p className="text-slate-500">አዲስ መልዕክት</p>
-                      <p className="text-2xl font-extrabold text-rose-600 mt-1">
-                        {unreadCount}
-                      </p>
-                    </div>
-                  </div>
-
-                  {/* ✅ የአሰልጣኝ ሳጥን — አሰልጣኝ ሲሆን ብቻ ይታያል */}
-                  {isRegisteredInstructor && (
-                    <div className="bg-gradient-to-r from-orange-50 to-amber-50 border border-orange-200 rounded-2xl p-4">
-                      <p className="font-bold text-orange-900 text-sm">
-                        👨‍🏫 የአሰልጣኝ ሁኔታ
-                      </p>
-                      <p className="text-xs text-orange-800 mt-1">
-                        {instructorStudents.length} ተማሪዎች ·{" "}
-                        {(instructorProfile.assignedCourseIds || []).length} ኮርሶች
-                      </p>
-                      <button
-                        type="button"
-                        onClick={() => setTab("instructor")}
-                        className="mt-2 px-3 py-1.5 rounded-lg bg-orange-500 text-white font-bold text-xs"
-                      >
-                        የአሰልጣኝ ክፍል ክፈት →
-                      </button>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {/* Orders */}
-              {tab === "orders" && (
-                <div className="bg-white rounded-2xl border border-sky-100 p-5 space-y-3 text-xs">
-                  <h2 className="font-bold text-blue-950 text-base">
-                    📦 የፊዚካል ዕቃ ኦርደር
-                  </h2>
-                  {orders.length === 0 ? (
-                    <p className="text-slate-500 py-4">ምንም የፊዚካል ኦርደር የለም።</p>
-                  ) : (
-                    <div className="space-y-2.5">
-                      {orders.map((o: any, idx: number) => (
-                        <div
-                          key={o.id || o.orderId || idx}
-                          className="p-4 rounded-xl border border-sky-100 bg-sky-50/30 flex flex-wrap items-center justify-between gap-3"
-                        >
-                          <div>
-                            <p className="font-bold text-slate-900">
-                              #{o.orderId || o.id} · {o.itemName || o.productName || "Order"}
-                            </p>
-                            <p className="text-slate-500">
-                              {Number(o.total || o.amount || 0).toLocaleString()} ETB
-                            </p>
-                          </div>
-                          <span className="px-3 py-1 rounded-full bg-sky-100 text-blue-900 font-bold">
-                            {o.status || "processing"}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {/* Digital */}
-              {tab === "digital" && (
-                <div className="bg-white rounded-2xl border border-sky-100 p-5 space-y-3 text-xs">
-                  <h2 className="font-bold text-blue-950 text-base">
-                    ⚡ የዲጂታል ግዥ
-                  </h2>
-                  {digitalOrders.length === 0 ? (
-                    <p className="text-slate-500 py-4">ምንም የዲጂታል ግዥ የለም።</p>
-                  ) : (
-                    <div className="space-y-2.5">
-                      {digitalOrders.map((d: any, idx: number) => (
-                        <div
-                          key={d.id || d.orderId || idx}
-                          className="p-4 rounded-xl border border-sky-100 bg-sky-50/30 flex flex-wrap items-center justify-between gap-3"
-                        >
-                          <div>
-                            <p className="font-bold text-slate-900">
-                              #{d.orderId || d.id} · {d.productTitle || d.title}
-                            </p>
-                            <p className="text-slate-500">
-                              {Number(d.amount || d.price || 0).toLocaleString()} ETB
-                            </p>
-                          </div>
-                          <span className="px-3 py-1 rounded-full bg-blue-100 text-blue-900 font-bold">
-                            {d.status || d.paymentStatus || "pending"}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {/* Training */}
-              {tab === "training" && (
-                <div className="bg-white rounded-2xl border border-sky-100 p-5 space-y-4 text-xs">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h2 className="font-bold text-blue-950 text-base">
-                      🎓 የስልጠና ምዝገባ
-                    </h2>
-                    <Link
-                      href="/courses"
-                      className="px-3.5 py-2 rounded-xl bg-blue-600 text-white font-bold"
-                    >
-                      ➕ በስልጠና ይመዝገቡ
-                    </Link>
-                  </div>
-                  {enrollments.length === 0 ? (
-                    <p className="text-slate-500 py-4">ገና በስልጠና አልተመዘገቡም።</p>
-                  ) : (
-                    <div className="grid md:grid-cols-2 gap-4">
-                      {enrollments.map((enr) => {
-                        const isApproved = [
-                          "enrolled",
-                          "active",
-                          "approved",
-                          "completed",
-                        ].includes(
-                          String(enr.enrollmentStatus || "").toLowerCase()
-                        );
-                        return (
-                          <div
-                            key={enr.enrollmentId}
-                            className="p-4 rounded-2xl border border-sky-100 bg-sky-50/40 space-y-2.5"
-                          >
-                            <div className="flex items-start justify-between gap-2">
-                              <p className="font-bold text-slate-900 text-sm">
-                                {enr.courseTitle}
-                              </p>
-                              <span className="px-2.5 py-1 rounded-full bg-blue-100 text-blue-900 font-bold">
-                                {isApproved ? "✅ Approved" : enr.enrollmentStatus}
-                              </span>
-                            </div>
-                            <p>
-                              <strong>ክፍያ:</strong>{" "}
-                              {Number(enr.paidAmount || 0).toLocaleString()} /{" "}
-                              {Number(enr.totalFee || 0).toLocaleString()} ETB
-                            </p>
-                            {enr.startDate && (
-                              <p className="text-blue-900 font-semibold">
-                                📅 የሚጀምርበት ቀን: {enr.startDate}
-                              </p>
-                            )}
-                            <div className="flex flex-wrap gap-2 pt-1">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setSelectedEnrollmentId(enr.enrollmentId);
-                                  setTab("classroom");
-                                }}
-                                className="px-3 py-1.5 rounded-lg bg-blue-600 text-white font-bold"
-                              >
-                                🏫 የመማሪያ ክፍል
-                              </button>
-                              {enr.certificateStatus === "issued" && (
-                                <Link
-                                  href={`/courses/certificate/${enr.enrollmentId}`}
-                                  className="px-3 py-1.5 rounded-lg bg-sky-700 text-white font-bold"
-                                >
-                                  🏆 ሰርትፊኬት
-                                </Link>
-                              )}
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {/* Classroom */}
-              {tab === "classroom" && (
-                <div className="space-y-4">
-                  {activeEnrollment ? (
-                    <StudentClassroomWorkspace
-                      enrollment={activeEnrollment}
-                      course={activeCourse}
-                    />
-                  ) : (
-                    <div className="bg-white rounded-2xl border border-sky-100 p-6 text-center space-y-3 text-xs">
-                      <p className="font-bold text-slate-800">
-                        በመጀመሪያ በስልጠና ኮርስ ይመዝገቡ።
-                      </p>
-                      <Link
-                        href="/courses"
-                        className="inline-block px-4 py-2 rounded-xl bg-blue-600 text-white font-bold"
-                      >
-                        🎓 ወደ ኮርስ ምዝገባ ይሂዱ
-                      </Link>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {/* Instructor — አድሚን ፈቃድ ሰጥቶ ብቻ */}
-              {tab === "instructor" && isRegisteredInstructor && (
-                <div className="space-y-6">
-                  <InstructorEarnings />
-                  <InstructorTeachingWorkspace
-                    instructorId={instructorProfile.instructorId}
-                    instructorName={instructorProfile.fullName}
-                    courses={
-                      instructorCourses.length > 0 ? instructorCourses : courses
-                    }
-                    students={instructorStudents}
-                  />
-                </div>
-              )}
-
-              {/* Messages */}
-              {tab === "messages" && (
-                <div className="bg-white rounded-2xl border border-sky-100 p-5 space-y-3 text-xs">
-                  <h2 className="font-bold text-blue-950 text-base">
-                    ✉️ መልዕክቶች ({notifications.length})
-                  </h2>
-                  {notifications.length === 0 ? (
-                    <p className="text-slate-500 py-4">አዲስ መልዕክት የለም።</p>
-                  ) : (
-                    <div className="space-y-2.5">
-                      {notifications.map((m) => (
-                        <div
-                          key={m.id}
-                          className={`p-4 rounded-xl border space-y-1 ${
-                            !m.isRead
-                              ? "bg-sky-50/60 border-sky-300"
-                              : "bg-white border-slate-200"
-                          }`}
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <p className="font-bold text-blue-950 flex items-center gap-2">
-                              {!m.isRead && (
-                                <span className="w-2 h-2 rounded-full bg-rose-500" />
-                              )}
-                              {m.title}
-                            </p>
-                            <span className="text-[11px] text-slate-500">
-                              {m.createdAt?.slice(0, 16).replace("T", " ")}
-                            </span>
-                          </div>
-                          <p className="text-slate-700">{m.message}</p>
-                          <div className="flex gap-2 pt-1">
-                            {!m.isRead && (
-                              <button
-                                type="button"
-                                onClick={() => markNotifRead(m.id)}
-                                className="text-[11px] font-bold text-sky-700 hover:underline"
-                              >
-                                ✓ አንብቤዋለሁ
-                              </button>
-                            )}
-                            {m.link && (
-                              <Link
-                                href={m.link}
-                                className="text-[11px] font-bold text-orange-600 hover:underline"
-                              >
-                                → ይመልከቱ
-                              </Link>
-                            )}
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {/* Settings */}
-              {tab === "settings" && (
-                <form
-                  onSubmit={handleSaveSettings}
-                  className="bg-white rounded-2xl border border-sky-100 p-6 max-w-3xl space-y-5 text-xs"
-                >
-                  <div>
-                    <h2 className="font-bold text-blue-950 text-base">
-                      ⚙️ የአካውንት ሴቲንግ
-                    </h2>
-                    <p className="text-slate-500 mt-0.5">
-                      የፕሮፋይል ፎቶ፣ አድራሻ እና የባንክ መረጃዎን ያስተካክሉ
-                    </p>
-                  </div>
-
-                  {/* Photo Upload */}
-                  <div className="flex flex-wrap items-center gap-4 p-4 rounded-2xl bg-sky-50/60 border border-sky-100">
-                    {settingsForm.photoUrl ? (
-                      <img
-                        src={settingsForm.photoUrl}
-                        alt="Profile"
-                        className="w-20 h-20 rounded-full object-cover border-2 border-blue-600"
-                      />
-                    ) : (
-                      <div className="w-20 h-20 rounded-full bg-blue-600 text-white font-extrabold text-2xl flex items-center justify-center">
-                        {(settingsForm.fullName || "U")[0]}
-                      </div>
-                    )}
-                    <div className="space-y-1.5 flex-1 min-w-[200px]">
-                      <label className="font-bold text-slate-900 block">
-                        📸 ፕሮፋይል ፎቶ ይምረጡ
-                      </label>
-                      <input
-                        type="file"
-                        accept="image/*"
-                        disabled={uploadingPhoto}
-                        onChange={(e) => handlePhotoUpload(e.target.files?.[0])}
-                        className="block text-xs text-slate-700 file:mr-3 file:py-2 file:px-4 file:rounded-lg file:border-0 file:font-bold file:bg-blue-600 file:text-white hover:file:bg-blue-700"
-                      />
-                      {uploadingPhoto && (
-                        <p className="text-[11px] text-blue-700 font-semibold">
-                          ፎቶ በመጫን ላይ...
-                        </p>
-                      )}
-                      {settingsForm.photoUrl && (
-                        <p className="text-[10px] text-emerald-700 font-semibold">
-                          ✅ ፎቶ ተጭኗል
-                        </p>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Personal Info */}
-                  <div className="space-y-2">
-                    <p className="font-bold text-blue-950">👤 የግል መረጃ</p>
-                    <div className="grid sm:grid-cols-2 gap-3">
-                      <div>
-                        <label className="font-semibold block mb-1">ሙሉ ስም</label>
-                        <input
-                          value={settingsForm.fullName}
-                          onChange={(e) =>
-                            setSettingsForm({ ...settingsForm, fullName: e.target.value })
-                          }
-                          className="w-full border border-slate-300 rounded-xl px-3 py-2"
-                        />
-                      </div>
-                      <div>
-                        <label className="font-semibold block mb-1">ስልክ</label>
-                        <input
-                          value={settingsForm.phone}
-                          onChange={(e) =>
-                            setSettingsForm({ ...settingsForm, phone: e.target.value })
-                          }
-                          className="w-full border border-slate-300 rounded-xl px-3 py-2"
-                        />
-                      </div>
-                      <div>
-                        <label className="font-semibold block mb-1">ከተማ</label>
-                        <input
-                          value={settingsForm.city}
-                          onChange={(e) =>
-                            setSettingsForm({ ...settingsForm, city: e.target.value })
-                          }
-                          className="w-full border border-slate-300 rounded-xl px-3 py-2"
-                        />
-                      </div>
-                      <div>
-                        <label className="font-semibold block mb-1">አድራሻ</label>
-                        <input
-                          value={settingsForm.address}
-                          onChange={(e) =>
-                            setSettingsForm({ ...settingsForm, address: e.target.value })
-                          }
-                          className="w-full border border-slate-300 rounded-xl px-3 py-2"
-                        />
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Bank Info */}
-                  <div className="p-4 rounded-2xl bg-sky-50/50 border border-sky-200 space-y-3">
-                    <p className="font-bold text-blue-950">🏦 የባንክ መረጃ</p>
-                    <div className="grid sm:grid-cols-3 gap-3">
-                      <div>
-                        <label className="font-semibold block mb-1">ባንክ ስም</label>
-                        <input
-                          value={settingsForm.bankName}
-                          onChange={(e) =>
-                            setSettingsForm({ ...settingsForm, bankName: e.target.value })
-                          }
-                          className="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white"
-                        />
-                      </div>
-                      <div>
-                        <label className="font-semibold block mb-1">Account Name</label>
-                        <input
-                          value={settingsForm.accountName}
-                          onChange={(e) =>
-                            setSettingsForm({ ...settingsForm, accountName: e.target.value })
-                          }
-                          className="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white"
-                        />
-                      </div>
-                      <div>
-                        <label className="font-semibold block mb-1">Account Number</label>
-                        <input
-                          value={settingsForm.accountNumber}
-                          onChange={(e) =>
-                            setSettingsForm({ ...settingsForm, accountNumber: e.target.value })
-                          }
-                          className="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white"
-                        />
-                      </div>
-                    </div>
-                  </div>
-
-                  <button
-                    type="submit"
-                    disabled={savingSettings || uploadingPhoto}
-                    className="px-6 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold"
-                  >
-                    {savingSettings ? "በማስቀመጥ ላይ..." : "💾 ለውጦችን አስቀምጥ"}
-                  </button>
-                </form>
-              )}
-            </>
-          )}
-        </div>
-
-        <PublicFooter />
-      </div>
-    </LanguageProvider>
+    <ClientDashboardClient
+      customer={data.customer}
+      enrollments={data.enrollments || []}
+      orders={data.orders || []}
+      instructor={data.instructor}
+      isInstructor={data.isInstructor || false}
+      notifications={data.notifications || []}
+    />
   );
 }
